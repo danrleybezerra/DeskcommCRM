@@ -62,6 +62,20 @@ function opcaoDePessoa(linha: Record<string, unknown>): Opcao {
   };
 }
 
+function opcaoDeContato(linha: Record<string, unknown>): Opcao {
+  const nome =
+    (linha.display_name as string | null) ||
+    (linha.name as string | null) ||
+    (linha.phone_number as string | null) ||
+    (linha.id as string);
+  const detalhe = [linha.phone_number, linha.email].filter(Boolean).join(" · ") || null;
+  return {
+    id: linha.id as string,
+    titulo: nome,
+    detalhe,
+  };
+}
+
 function formularioVazio(): Formulario {
   return Object.fromEntries(CAMPOS.map((c) => [c, ""])) as Formulario;
 }
@@ -95,6 +109,7 @@ export function CompanyDetailClient({ id }: Props) {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pessoaAberto, setPessoaAberto] = useState(false);
   const [contatoAberto, setContatoAberto] = useState(false);
+  const [vincularContatoAberto, setVincularContatoAberto] = useState(false);
   const [vinculo, setVinculo] = useState<Vinculo>(VINCULO_VAZIO);
   const [erroDasPessoas, setErroDasPessoas] = useState<string | null>(null);
   const [emEdicao, setEmEdicao] = useState<VinculoEmEdicao | null>(null);
@@ -189,6 +204,24 @@ export function CompanyDetailClient({ id }: Props) {
       body: JSON.stringify({
         company_id: id,
         person_id: pessoa.id,
+        job_title: vinculo.job_title.trim() || null,
+        is_decision_maker: vinculo.is_decision_maker,
+      }),
+    });
+    const falha = await mensagemDeErro(res, t("Não foi possível salvar."));
+    if (!falha) {
+      setVinculo(VINCULO_VAZIO);
+      void load();
+    }
+    return falha;
+  }
+
+  async function vincularContatoExistente(contato: Opcao) {
+    const res = await fetch(`/api/v1/companies/${id}/vincular-contato`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contact_id: contato.id,
         job_title: vinculo.job_title.trim() || null,
         is_decision_maker: vinculo.is_decision_maker,
       }),
@@ -304,7 +337,10 @@ export function CompanyDetailClient({ id }: Props) {
             {/* Piso `agent` para ADICIONAR (migration 9370); remover o vínculo segue `manager`. */}
             {podeEditarVinculo ? (
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => setContatoAberto(true)}>
+                <Button size="sm" onClick={() => setVincularContatoAberto(true)}>
+                  {t("Vincular contato")}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setContatoAberto(true)}>
                   {t("Adicionar pessoa com contato")}
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => setPessoaAberto(true)}>
@@ -481,6 +517,25 @@ export function CompanyDetailClient({ id }: Props) {
           )}
         </Card>
       </div>
+
+      <BuscarEEscolher
+        aberto={vincularContatoAberto}
+        onAbertoChange={(a) => {
+          setVincularContatoAberto(a);
+          if (!a) setVinculo(VINCULO_VAZIO);
+        }}
+        titulo={t("Vincular contato existente")}
+        endpoint="/api/v1/contacts"
+        mapear={opcaoDeContato}
+        ocultar={data.contacts
+          .map((c) => c.id as string | undefined)
+          .filter((x): x is string => Boolean(x))}
+        placeholder={t("Buscar contato por nome ou telefone")}
+        rotuloConfirmar={t("Vincular")}
+        onConfirmar={vincularContatoExistente}
+      >
+        <CamposDoVinculo valor={vinculo} onChange={setVinculo} />
+      </BuscarEEscolher>
 
       <BuscarEEscolher
         aberto={pessoaAberto}

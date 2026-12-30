@@ -516,3 +516,139 @@ export async function getContactPersonHandler(supabase: SB, ctx: HandlerCtx, con
 
   return { person, companies: links ?? [] };
 }
+
+/**
+ * Garante que um contato tenha uma linha em `people` vinculada a `person_id`.
+ * Se ainda não tiver, cria automaticamente a pessoa com o nome/e-mail do
+ * contato e grava o vínculo no próprio contato.
+ */
+export async function ensurePersonForContactHandler(
+  supabase: SB,
+  ctx: HandlerCtx,
+  actorUserId: string | null,
+  contactId: string,
+): Promise<string> {
+  const { data: contact, error } = await supabase
+    .from("contacts")
+    .select("id, person_id, display_name, name, phone_number, email")
+    .eq("organization_id", ctx.organization_id)
+    .eq("id", contactId)
+    .is("is_merged_into", null)
+    .maybeSingle();
+
+  if (error) err(ctx, 500, "internal_error", error.message);
+  if (!contact) err(ctx, 404, "not_found", "Contato não encontrado.");
+  if (contact.person_id) return contact.person_id as string;
+
+  const nome =
+    (contact.display_name as string | null)?.trim() ||
+    (contact.name as string | null)?.trim() ||
+    (contact.phone_number as string | null)?.trim() ||
+    "Contato";
+
+  const { data: person, error: personErr } = await supabase
+    .from("people")
+    .insert({
+      organization_id: ctx.organization_id,
+      full_name: nome,
+      normalized_name: normalizePersonName(nome),
+      email: (contact.email as string | null) || null,
+      created_by: actorUserId,
+    })
+    .select("id")
+    .single();
+
+  if (personErr || !person) {
+    err(ctx, 422, "validation_failed", personErr?.message ?? "Não foi possível criar a pessoa.");
+  }
+
+  const { error: linkErr } = await supabase
+    .from("contacts")
+    .update({ person_id: person.id })
+    .eq("organization_id", ctx.organization_id)
+    .eq("id", contactId);
+
+  if (linkErr) {
+    await supabase
+      .from("people")
+      .delete()
+      .eq("organization_id", ctx.organization_id)
+      .eq("id", person.id);
+    err(ctx, 422, "validation_failed", linkErr.message);
+  }
+
+  await audit({
+    organizationId: ctx.organization_id,
+    actorUserId,
+    action: "contacts.person_linked",
+    actorApiTokenId: ctx.apiTokenId ?? null,
+    resourceType: "contacts",
+    resourceId: contactId,
+    requestId: ctx.requestId,
+    metadata: { person_id: person.id, auto_created: true },
+  });
+
+  return person.id as string;
+}
+
+/**
+ * Vincula um contato diretamente a uma empresa (N:N via `company_people`),
+ * criando a entidade `people` intermediária automaticamente se necessário.
+ */
+export async function linkContactToCompanyHandler(
+  supabase: SB,
+  ctx: HandlerCtx,
+  actorUserId: string | null,
+  contactId: string,
+  input: {
+    company_id: string;
+    job_title?: string | null;
+    department?: string | null;
+    is_decision_maker?: boolean;
+    is_primary?: boolean;
+    notes?: string | null;
+  },
+) {
+  const personId = await ensurePersonForContactHandler(supabase, ctx, actorUserId, contactId);
+  return linkCompanyPersonHandler(supabase, ctx, actorUserId, {
+    ...input,
+    person_id: personId,
+  });
+}
+
+/**
+ * Remove o vínculo entre um contato e uma empresa (`company_people.id`),
+ * garantindo que o vínculo pertence ao `person_id` do contato.
+ */
+export async function unlinkContactFromCompanyHandler(
+  supabase: SB,
+  ctx: HandlerCtx,
+  actorUserId: string,
+  contactId: string,
+  linkId: string,
+) {
+  const { data: contact, error: contactErr } = await supabase
+    .from("contacts")
+    .select("id, person_id")
+    .eq("organization_id", ctx.organization_id)
+    .eq("id", contactId)
+    .is("is_merged_into", null)
+    .maybeSingle();
+
+  if (contactErr) err(ctx, 500, "internal_error", contactErr.message);
+  if (!contact) err(ctx, 404, "not_found", "Contato não encontrado.");
+  if (!contact.person_id) err(ctx, 404, "not_found", "Vínculo não encontrado.");
+
+  const { data: link, error: linkErr } = await supabase
+    .from("company_people")
+    .select("id")
+    .eq("organization_id", ctx.organization_id)
+    .eq("id", linkId)
+    .eq("person_id", contact.person_id)
+    .maybeSingle();
+
+  if (linkErr) err(ctx, 500, "internal_error", linkErr.message);
+  if (!link) err(ctx, 404, "not_found", "Vínculo não encontrado.");
+
+  return unlinkCompanyPersonHandler(supabase, ctx, actorUserId, linkId);
+}

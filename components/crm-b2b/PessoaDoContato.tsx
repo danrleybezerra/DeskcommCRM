@@ -6,6 +6,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { BuscarEEscolher, mensagemDeErro, type Opcao } from "@/components/crm-b2b/BuscarEEscolher";
+import {
+  CamposDoVinculo,
+  VINCULO_VAZIO,
+  type Vinculo,
+} from "@/components/crm-b2b/CamposDoVinculo";
 import { useT } from "@/hooks/i18n/useT";
 
 interface Estado {
@@ -26,6 +31,20 @@ function opcaoDePessoa(linha: Record<string, unknown>): Opcao {
       (Array.isArray(linha.emails) ? (linha.emails as string[]).join(" · ") : null) ||
       (linha.email as string) ||
       null,
+  };
+}
+
+function opcaoDeEmpresa(linha: Record<string, unknown>): Opcao {
+  const nome =
+    (linha.trade_name as string | null) ||
+    (linha.legal_name as string | null) ||
+    (linha.id as string);
+  const cnpj = (linha.cnpj as string | null) || null;
+  const cidade = [linha.city, linha.state].filter(Boolean).join("/");
+  return {
+    id: linha.id as string,
+    titulo: nome,
+    detalhe: [cnpj, cidade].filter(Boolean).join(" · ") || null,
   };
 }
 
@@ -52,6 +71,8 @@ export function PessoaDoContato({
   const t = useT();
   const [estado, setEstado] = useState<Estado | null>(null);
   const [aberto, setAberto] = useState(false);
+  const [empresaAberta, setEmpresaAberta] = useState(false);
+  const [vinculo, setVinculo] = useState<Vinculo>(VINCULO_VAZIO);
   const [erro, setErro] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -100,16 +121,48 @@ export function PessoaDoContato({
     if (falha) setErro(falha);
   }
 
+  async function vincularEmpresa(empresa: Opcao) {
+    const res = await fetch(`/api/v1/contacts/${contactId}/companies`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        company_id: empresa.id,
+        job_title: vinculo.job_title.trim() || null,
+        is_decision_maker: vinculo.is_decision_maker,
+      }),
+    });
+    const falha = await mensagemDeErro(res, t("Não foi possível salvar."));
+    if (!falha) {
+      setVinculo(VINCULO_VAZIO);
+      void load();
+    }
+    return falha;
+  }
+
+  async function desvincularEmpresa(linkId: string) {
+    setErro(null);
+    const res = await fetch(
+      `/api/v1/contacts/${contactId}/companies?link_id=${encodeURIComponent(linkId)}`,
+      { method: "DELETE" },
+    );
+    const falha = await mensagemDeErro(res, t("Não foi possível salvar."));
+    if (falha) setErro(falha);
+    else void load();
+  }
+
   if (!estado) return null;
 
   return (
     <Card className="space-y-2 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-medium">{t("Pessoa")}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-medium">{t("Pessoa e empresas")}</h2>
         {podeEditar ? (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => setEmpresaAberta(true)}>
+              {t("Vincular empresa")}
+            </Button>
             <Button size="sm" variant="outline" onClick={() => setAberto(true)}>
-              {estado.person ? t("Trocar") : t("Ligar a uma pessoa")}
+              {estado.person ? t("Trocar pessoa") : t("Ligar a uma pessoa")}
             </Button>
             {estado.person ? (
               <Button size="sm" variant="ghost" onClick={() => void desligar()}>
@@ -127,14 +180,26 @@ export function PessoaDoContato({
           {estado.companies.length > 0 ? (
             <ul className="space-y-1 text-muted-foreground">
               {estado.companies.map((l) => (
-                <li key={l.id} className="flex flex-wrap items-center gap-2">
-                  {l.companies ? (
-                    <Link href={`/app/companies/${l.companies.id}`} className="hover:underline">
-                      {l.companies.trade_name || l.companies.legal_name || l.companies.id}
-                    </Link>
+                <li key={l.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {l.companies ? (
+                      <Link href={`/app/companies/${l.companies.id}`} className="hover:underline">
+                        {l.companies.trade_name || l.companies.legal_name || l.companies.id}
+                      </Link>
+                    ) : null}
+                    {l.job_title ? <span>· {l.job_title}</span> : null}
+                    {l.is_decision_maker ? <Badge variant="secondary">{t("Decisor")}</Badge> : null}
+                  </div>
+                  {podeEditar ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-xs"
+                      onClick={() => void desvincularEmpresa(l.id)}
+                    >
+                      {t("Desvincular")}
+                    </Button>
                   ) : null}
-                  {l.job_title ? <span>· {l.job_title}</span> : null}
-                  {l.is_decision_maker ? <Badge variant="secondary">{t("Decisor")}</Badge> : null}
                 </li>
               ))}
             </ul>
@@ -144,7 +209,7 @@ export function PessoaDoContato({
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">
-          {t("Este telefone ainda não está ligado a uma pessoa.")}
+          {t("Sem empresas vinculadas. Use \"Vincular empresa\" para associar a uma ou mais empresas.")}
         </p>
       )}
       {erro ? (
@@ -152,6 +217,25 @@ export function PessoaDoContato({
           {erro}
         </p>
       ) : null}
+
+      <BuscarEEscolher
+        aberto={empresaAberta}
+        onAbertoChange={(a) => {
+          setEmpresaAberta(a);
+          if (!a) setVinculo(VINCULO_VAZIO);
+        }}
+        titulo={t("Vincular empresa")}
+        endpoint="/api/v1/companies"
+        mapear={opcaoDeEmpresa}
+        ocultar={estado.companies
+          .map((c) => c.companies?.id)
+          .filter((x): x is string => Boolean(x))}
+        placeholder={t("Buscar empresa por nome ou CNPJ")}
+        rotuloConfirmar={t("Vincular")}
+        onConfirmar={vincularEmpresa}
+      >
+        <CamposDoVinculo valor={vinculo} onChange={setVinculo} />
+      </BuscarEEscolher>
 
       <BuscarEEscolher
         aberto={aberto}
