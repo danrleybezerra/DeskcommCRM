@@ -3,6 +3,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ApiError } from "@/lib/api/types";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
+import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
+import { fusoDaOrganizacao, somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
+import { resolverItensDaProposta } from "@/lib/propostas/itens";
+import { buscarPadroesDaOrganizacao } from "@/lib/propostas/padroes-da-organizacao";
+import type { ProposalItemInput } from "@/lib/propostas/tipos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   REGRAS_ABNT_PADRAO,
@@ -12,6 +18,7 @@ import {
   regraPadraoParaTipo,
 } from "./abnt-defaults";
 import {
+  catalogMapUpsertSchema,
   equipmentBatchCreateSchema,
   equipmentCreateSchema,
   equipmentPatchSchema,
@@ -496,6 +503,230 @@ export interface GenerateOpportunitiesOptions {
   owner_user_id?: string | null;
   equipment_ids?: string[];
   force_duplicate_cycle?: boolean;
+  contact_overrides?: Record<string, string>;
+  catalog_overrides?: Record<string, string>;
+}
+
+type TipoServicoAbnt = "inspecao" | "recarga" | "teste_hidrostatico" | "manutencao";
+
+const ROTULO_SERVICO: Record<TipoServicoAbnt, string> = {
+  inspecao: "Inspeção",
+  recarga: "Recarga / Manutenção",
+  teste_hidrostatico: "Teste Hidrostático",
+  manutencao: "Manutenção",
+};
+
+function inferirTipoServicoPendente(servicosPendentes: string[]): TipoServicoAbnt {
+  const joined = servicosPendentes.join(" ").toLowerCase();
+  if (joined.includes("teste hidrost")) return "teste_hidrostatico";
+  if (joined.includes("recarga") || joined.includes("manuten")) return "recarga";
+  return "inspecao";
+}
+
+function chaveGrupoOrcamento(
+  tipoServico: TipoServicoAbnt,
+  tipo: string,
+  subtipo: string | null | undefined,
+  capacidade: string | null | undefined,
+): string {
+  return `${tipoServico}|${tipo}|${subtipo ?? ""}|${capacidade ?? ""}`;
+}
+
+export async function listCatalogMapHandler(supabase: SB, ctx: HandlerCtx) {
+  const [{ data: mappings, error: mapErr }, { data: products, error: prodErr }] =
+    await Promise.all([
+      supabase
+        .from("fire_equipment_catalog_map")
+        .select(
+          "id, tipo, subtipo, capacidade, tipo_servico, product_id, catalog_products:product_id(id, name, price_cents, currency, active)",
+        )
+        .eq("organization_id", ctx.organization_id)
+        .order("tipo", { ascending: true })
+        .order("subtipo", { ascending: true }),
+      supabase
+        .from("catalog_products")
+        .select("id, name, price_cents, currency, active")
+        .eq("organization_id", ctx.organization_id)
+        .eq("active", true)
+        .order("name", { ascending: true })
+        .limit(500),
+    ]);
+
+  if (mapErr) err(ctx, 500, "internal_error", mapErr.message);
+  if (prodErr) err(ctx, 500, "internal_error", prodErr.message);
+
+  return {
+    mappings: mappings ?? [],
+    products: products ?? [],
+  };
+}
+
+export async function upsertCatalogMapHandler(
+  supabase: SB,
+  ctx: HandlerCtx,
+  raw: unknown,
+) {
+  const body = catalogMapUpsertSchema.parse(raw);
+
+  const { data: prod } = await supabase
+    .from("catalog_products")
+    .select("id")
+    .eq("organization_id", ctx.organization_id)
+    .eq("id", body.product_id)
+    .maybeSingle();
+  if (!prod) err(ctx, 404, "not_found", "Item do catálogo não encontrado.");
+
+  const { data, error } = await supabase
+    .from("fire_equipment_catalog_map")
+    .upsert(
+      {
+        organization_id: ctx.organization_id,
+        tipo: body.tipo,
+        subtipo: body.subtipo,
+        capacidade: body.capacidade,
+        tipo_servico: body.tipo_servico,
+        product_id: body.product_id,
+      },
+      { onConflict: "organization_id,tipo,subtipo,capacidade,tipo_servico" },
+    )
+    .select(
+      "id, tipo, subtipo, capacidade, tipo_servico, product_id, catalog_products:product_id(id, name, price_cents, currency, active)",
+    )
+    .single();
+
+  if (error) err(ctx, 500, "internal_error", error.message);
+  return data;
+}
+
+export async function deleteCatalogMapHandler(
+  supabase: SB,
+  ctx: HandlerCtx,
+  id: string,
+) {
+  if (!id) err(ctx, 400, "invalid_request", "Informe o id do vínculo.");
+  const { data, error } = await supabase
+    .from("fire_equipment_catalog_map")
+    .delete()
+    .eq("organization_id", ctx.organization_id)
+    .eq("id", id)
+    .select("id")
+    .maybeSingle();
+
+  if (error) err(ctx, 500, "internal_error", error.message);
+  if (!data) err(ctx, 404, "not_found", "Vínculo não encontrado.");
+  return { id: data.id };
+}
+
+async function resolverContatoDaEmpresa(
+  supabase: SB,
+  organizationId: string,
+  companyId: string,
+): Promise<{ id: string; nome: string } | null> {
+  // 1. Contato diretamente vinculado à empresa (contacts.company_id)
+  const { data: direto } = await supabase
+    .from("contacts")
+    .select("id, display_name, name, phone_number")
+    .eq("organization_id", organizationId)
+    .eq("company_id", companyId)
+    .is("is_merged_into", null)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  if (direto?.id) {
+    return {
+      id: direto.id as string,
+      nome:
+        (direto.display_name as string) ||
+        (direto.name as string) ||
+        (direto.phone_number as string) ||
+        "Contato",
+    };
+  }
+
+  // 2. Contato ligado via pessoa (company_people -> contacts.person_id)
+  const { data: cps } = await supabase
+    .from("company_people")
+    .select("person_id")
+    .eq("organization_id", organizationId)
+    .eq("company_id", companyId);
+
+  const personIds = (cps ?? [])
+    .map((r) => r.person_id as string | null)
+    .filter((x): x is string => Boolean(x));
+
+  if (personIds.length > 0) {
+    const { data: viaPessoa } = await supabase
+      .from("contacts")
+      .select("id, display_name, name, phone_number")
+      .eq("organization_id", organizationId)
+      .in("person_id", personIds)
+      .is("is_merged_into", null)
+      .limit(1)
+      .maybeSingle();
+
+    if (viaPessoa?.id) {
+      return {
+        id: viaPessoa.id as string,
+        nome:
+          (viaPessoa.display_name as string) ||
+          (viaPessoa.name as string) ||
+          (viaPessoa.phone_number as string) ||
+          "Contato",
+      };
+    }
+  }
+
+  return null;
+}
+
+interface CatalogMapRow {
+  tipo: string;
+  subtipo: string;
+  capacidade: string;
+  tipo_servico: TipoServicoAbnt;
+  product_id: string;
+  catalog_products?: {
+    id: string;
+    name: string;
+    price_cents: number | null;
+    currency: string;
+    active: boolean;
+  } | null;
+}
+
+function resolverMapeamentoCatalogo(
+  maps: CatalogMapRow[],
+  tipo: string,
+  subtipo: string,
+  capacidade: string,
+  tipoServico: TipoServicoAbnt,
+): CatalogMapRow | null {
+  // Match exato -> match por tipo+subtipo+serviço -> match genérico por tipo+serviço
+  return (
+    maps.find(
+      (m) =>
+        m.tipo === tipo &&
+        m.subtipo === subtipo &&
+        m.capacidade === capacidade &&
+        m.tipo_servico === tipoServico,
+    ) ??
+    maps.find(
+      (m) =>
+        m.tipo === tipo &&
+        m.subtipo === subtipo &&
+        m.capacidade === "" &&
+        m.tipo_servico === tipoServico,
+    ) ??
+    maps.find(
+      (m) =>
+        m.tipo === tipo &&
+        m.subtipo === "" &&
+        m.capacidade === "" &&
+        m.tipo_servico === tipoServico,
+    ) ??
+    null
+  );
 }
 
 interface PendingGroup {
@@ -588,26 +819,52 @@ export async function previewOpportunitiesHandler(
   supabase: SB,
   organizationId: string,
 ) {
-  const [{ data: pipelines, error: pipErr }, { data: stages, error: stErr }, grupos] =
-    await Promise.all([
-      supabase
-        .from("crm_pipelines")
-        .select("id, name, is_default, position")
-        .eq("organization_id", organizationId)
-        .eq("is_archived", false)
-        .order("is_default", { ascending: false })
-        .order("position", { ascending: true }),
-      supabase
-        .from("crm_stages")
-        .select("id, pipeline_id, name, position, is_won, is_lost")
-        .eq("organization_id", organizationId)
-        .eq("is_archived", false)
-        .order("position", { ascending: true }),
-      loadPendingGroups(supabase, organizationId),
-    ]);
+  const admin = createAdminClient();
+  const [
+    { data: pipelines, error: pipErr },
+    { data: stages, error: stErr },
+    grupos,
+    { data: maps },
+    { data: products },
+    capacidades,
+    moeda,
+  ] = await Promise.all([
+    supabase
+      .from("crm_pipelines")
+      .select("id, name, is_default, position")
+      .eq("organization_id", organizationId)
+      .eq("is_archived", false)
+      .order("is_default", { ascending: false })
+      .order("position", { ascending: true }),
+    supabase
+      .from("crm_stages")
+      .select("id, pipeline_id, name, position, is_won, is_lost")
+      .eq("organization_id", organizationId)
+      .eq("is_archived", false)
+      .order("position", { ascending: true }),
+    loadPendingGroups(supabase, organizationId),
+    supabase
+      .from("fire_equipment_catalog_map")
+      .select(
+        "tipo, subtipo, capacidade, tipo_servico, product_id, catalog_products:product_id(id, name, price_cents, currency, active)",
+      )
+      .eq("organization_id", organizationId),
+    supabase
+      .from("catalog_products")
+      .select("id, name, price_cents, currency, active")
+      .eq("organization_id", organizationId)
+      .eq("active", true)
+      .order("name", { ascending: true })
+      .limit(500),
+    capacidadesDaOrganizacao(admin, organizationId),
+    moedaDaOrganizacao(admin, organizationId),
+  ]);
 
   if (pipErr) throw new Error(pipErr.message);
   if (stErr) throw new Error(stErr.message);
+
+  const catalogMaps = (maps ?? []) as unknown as CatalogMapRow[];
+  const proposalsEnabled = capacidades.includes("propostas");
 
   const stagesPorPipeline = new Map<
     string,
@@ -643,34 +900,123 @@ export async function previewOpportunitiesHandler(
     if (k && op.lead_id) geradasNoCiclo.set(k, op.lead_id as string);
   }
 
+  const oportunidadesEnriquecidas = await Promise.all(
+    grupos.map(async (g) => {
+      let resolvedContactId = g.contact_id;
+      let resolvedContactName: string | null = null;
+      if (resolvedContactId) {
+        const firstCt = g.itens[0]?.eq.contacts as
+          | { display_name?: string | null; name?: string | null }
+          | null;
+        resolvedContactName =
+          firstCt?.display_name || firstCt?.name || "Contato vinculado";
+      } else if (g.company_id) {
+        const ct = await resolverContatoDaEmpresa(
+          supabase,
+          organizationId,
+          g.company_id,
+        );
+        if (ct) {
+          resolvedContactId = ct.id;
+          resolvedContactName = ct.nome;
+        }
+      }
+
+      // Agrupa equipamentos por (serviço + tipo + subtipo + capacidade) para prévia de orçamento
+      const budgetMap = new Map<
+        string,
+        {
+          group_key: string;
+          tipo_servico: TipoServicoAbnt;
+          servico_label: string;
+          tipo: string;
+          tipo_nome: string;
+          subtipo: string;
+          capacidade: string;
+          quantidade: number;
+          equipment_ids: string[];
+          product_id: string | null;
+          product_name: string | null;
+          unit_price_cents: number | null;
+        }
+      >();
+
+      for (const { eq, calc } of g.itens) {
+        const tipo = eq.tipo as string;
+        const subtipo = (eq.subtipo as string | null) ?? "";
+        const capacidade = (eq.capacidade as string | null) ?? "";
+        const tipoServico = inferirTipoServicoPendente(calc.servicos_pendentes);
+        const gk = chaveGrupoOrcamento(tipoServico, tipo, subtipo, capacidade);
+        const existing = budgetMap.get(gk);
+        if (existing) {
+          existing.quantidade += 1;
+          existing.equipment_ids.push(eq.id as string);
+        } else {
+          const match = resolverMapeamentoCatalogo(
+            catalogMaps,
+            tipo,
+            subtipo,
+            capacidade,
+            tipoServico,
+          );
+          const prod = match?.catalog_products?.active
+            ? match.catalog_products
+            : null;
+          budgetMap.set(gk, {
+            group_key: gk,
+            tipo_servico: tipoServico,
+            servico_label: ROTULO_SERVICO[tipoServico],
+            tipo,
+            tipo_nome: nomeParaTipo(tipo),
+            subtipo,
+            capacidade,
+            quantidade: 1,
+            equipment_ids: [eq.id as string],
+            product_id: prod?.id ?? null,
+            product_name: prod?.name ?? null,
+            unit_price_cents: prod?.price_cents ?? null,
+          });
+        }
+      }
+
+      return {
+        key: g.key,
+        company_id: g.company_id,
+        contact_id: g.contact_id,
+        resolved_contact_id: resolvedContactId,
+        resolved_contact_name: resolvedContactName,
+        cliente_nome: g.clienteNome,
+        already_generated_in_cycle: geradasNoCiclo.has(g.key),
+        existing_lead_id: geradasNoCiclo.get(g.key) ?? null,
+        budget_groups: Array.from(budgetMap.values()),
+        equipments: g.itens.map(({ eq, calc }) => ({
+          id: eq.id as string,
+          tipo: eq.tipo as string,
+          tipo_nome: nomeParaTipo(eq.tipo as string),
+          subtipo: (eq.subtipo as string | null) ?? null,
+          capacidade: (eq.capacidade as string | null) ?? null,
+          capacidade_extintora: (eq.capacidade_extintora as string | null) ?? null,
+          localizacao: (eq.localizacao as string | null) ?? null,
+          status_vencimento: calc.status_vencimento,
+          proximo_vencimento: calc.proximo_vencimento,
+          servicos_pendentes: calc.servicos_pendentes,
+        })),
+      };
+    }),
+  );
+
   return {
     janela_referencia: janelaRef,
+    proposals_enabled: proposalsEnabled,
+    moeda,
+    catalog_products: products ?? [],
     pipelines: (pipelines ?? []).map((p) => ({
       id: p.id as string,
       name: p.name as string,
       is_default: Boolean(p.is_default),
       stages: stagesPorPipeline.get(p.id as string) ?? [],
     })),
-    oportunidades: grupos.map((g) => ({
-      key: g.key,
-      company_id: g.company_id,
-      contact_id: g.contact_id,
-      cliente_nome: g.clienteNome,
-      already_generated_in_cycle: geradasNoCiclo.has(g.key),
-      existing_lead_id: geradasNoCiclo.get(g.key) ?? null,
-      equipments: g.itens.map(({ eq, calc }) => ({
-        id: eq.id as string,
-        tipo: eq.tipo as string,
-        tipo_nome: nomeParaTipo(eq.tipo as string),
-        subtipo: (eq.subtipo as string | null) ?? null,
-        capacidade: (eq.capacidade as string | null) ?? null,
-        capacidade_extintora: (eq.capacidade_extintora as string | null) ?? null,
-        localizacao: (eq.localizacao as string | null) ?? null,
-        status_vencimento: calc.status_vencimento,
-        proximo_vencimento: calc.proximo_vencimento,
-        servicos_pendentes: calc.servicos_pendentes,
-      })),
-    })),
+    oportunidades: oportunidadesEnriquecidas,
   };
 }
 
@@ -743,8 +1089,26 @@ export async function generateOpportunitiesHandler(
   }
 
   const janelaRef = new Date().toISOString().slice(0, 7); // YYYY-MM
+  const admin = createAdminClient();
+  const [{ data: maps }, capacidades, moeda, padroesProposta, fusoOrg] =
+    await Promise.all([
+      supabase
+        .from("fire_equipment_catalog_map")
+        .select(
+          "tipo, subtipo, capacidade, tipo_servico, product_id, catalog_products:product_id(id, name, price_cents, currency, active)",
+        )
+        .eq("organization_id", organizationId),
+      capacidadesDaOrganizacao(admin, organizationId),
+      moedaDaOrganizacao(admin, organizationId),
+      buscarPadroesDaOrganizacao(admin, organizationId),
+      fusoDaOrganizacao(admin, organizationId),
+    ]);
+
+  const catalogMaps = (maps ?? []) as unknown as CatalogMapRow[];
+  const proposalsEnabled = capacidades.includes("propostas");
 
   let createdLeads = 0;
+  let createdProposals = 0;
   let skipped = 0;
   const errors: string[] = [];
 
@@ -765,34 +1129,62 @@ export async function generateOpportunitiesHandler(
       }
     }
 
-    // Se o equipamento está vinculado só à empresa, tenta localizar o primeiro contato vinculado à empresa
-    let resolvedContactId = g.contact_id;
+    // Prioridade: contato informado no modal -> contato direto/via pessoa -> null
+    let resolvedContactId = options.contact_overrides?.[g.key] ?? g.contact_id;
     if (!resolvedContactId && g.company_id) {
-      const { data: cp } = await supabase
-        .from("company_people")
-        .select("person_id")
-        .eq("organization_id", organizationId)
-        .eq("company_id", g.company_id)
-        .limit(1)
-        .maybeSingle();
-      if (cp?.person_id) {
-        const { data: ct } = await supabase
-          .from("contacts")
-          .select("id")
-          .eq("organization_id", organizationId)
-          .eq("person_id", cp.person_id)
-          .is("is_merged_into", null)
-          .limit(1)
-          .maybeSingle();
-        if (ct?.id) resolvedContactId = ct.id as string;
-      }
+      const ct = await resolverContatoDaEmpresa(
+        supabase,
+        organizationId,
+        g.company_id,
+      );
+      if (ct) resolvedContactId = ct.id;
     }
 
+    // Agrupa itens do orçamento por (serviço + tipo + subtipo + capacidade)
+    const gruposOrc = new Map<
+      string,
+      {
+        tipoServico: TipoServicoAbnt;
+        tipo: string;
+        subtipo: string;
+        capacidade: string;
+        quantidade: number;
+        detalhes: string[];
+      }
+    >();
+
     const linhas = g.itens.map(({ eq, calc }) => {
+      const tipo = eq.tipo as string;
+      const subtipo = (eq.subtipo as string | null) ?? "";
+      const capacidade = (eq.capacidade as string | null) ?? "";
+      const tipoServico = inferirTipoServicoPendente(calc.servicos_pendentes);
+      const gk = chaveGrupoOrcamento(tipoServico, tipo, subtipo, capacidade);
+      const locInfo = [
+        eq.localizacao ? String(eq.localizacao) : null,
+        eq.numero_patrimonio ? `Pat. ${eq.numero_patrimonio}` : null,
+      ]
+        .filter(Boolean)
+        .join(" / ");
+
+      const ex = gruposOrc.get(gk);
+      if (ex) {
+        ex.quantidade += 1;
+        if (locInfo) ex.detalhes.push(locInfo);
+      } else {
+        gruposOrc.set(gk, {
+          tipoServico,
+          tipo,
+          subtipo,
+          capacidade,
+          quantidade: 1,
+          detalhes: locInfo ? [locInfo] : [],
+        });
+      }
+
       const label = [
-        nomeParaTipo(eq.tipo as string),
-        eq.subtipo,
-        eq.capacidade,
+        nomeParaTipo(tipo),
+        subtipo,
+        capacidade,
         eq.capacidade_extintora,
         eq.localizacao ? `(${eq.localizacao})` : null,
       ]
@@ -800,6 +1192,52 @@ export async function generateOpportunitiesHandler(
         .join(" ");
       return `• ${label}: ${calc.servicos_pendentes.join(", ")}`;
     });
+
+    const itensInput: ProposalItemInput[] = [];
+    let pos = 1000;
+    for (const [gk, go] of gruposOrc.entries()) {
+      const overrideProd = options.catalog_overrides?.[gk];
+      const matchMap = resolverMapeamentoCatalogo(
+        catalogMaps,
+        go.tipo,
+        go.subtipo,
+        go.capacidade,
+        go.tipoServico,
+      );
+      const productId =
+        overrideProd ??
+        (matchMap?.catalog_products?.active ? matchMap.product_id : null);
+
+      const descBase = [
+        ROTULO_SERVICO[go.tipoServico],
+        nomeParaTipo(go.tipo),
+        go.subtipo || null,
+        go.capacidade || null,
+      ]
+        .filter(Boolean)
+        .join(" — ");
+      const descLoc =
+        go.detalhes.length > 0 ? ` (${go.detalhes.slice(0, 5).join("; ")}${go.detalhes.length > 5 ? "..." : ""})` : "";
+      const descricao = `${descBase}${descLoc}`.slice(0, 500);
+
+      itensInput.push({
+        product_id: productId,
+        descricao,
+        quantidade: go.quantidade,
+        preco_unitario_cents: null,
+        desconto_cents: 0,
+        position: pos,
+      });
+      pos += 1000;
+    }
+
+    const itensResolvidos = await resolverItensDaProposta(
+      supabase,
+      organizationId,
+      itensInput,
+      moeda,
+    );
+    const totalCents = itensResolvidos.ok ? itensResolvidos.totalCents : 0;
 
     const title = `Manutenção Incêndio (ABNT) — ${g.clienteNome} (${g.itens.length} ${
       g.itens.length === 1 ? "item" : "itens"
@@ -815,12 +1253,15 @@ export async function generateOpportunitiesHandler(
       description,
       status: "open",
       position_in_stage: 1000,
+      value_cents: totalCents > 0 ? totalCents : null,
+      currency: moeda,
       source: "fire_abnt",
       source_metadata: {
         janela_referencia: janelaRef,
         total_equipamentos: g.itens.length,
         company_id: g.company_id,
         equipment_ids: g.itens.map((i) => i.eq.id as string),
+        orcamento_itens: itensResolvidos.ok ? itensResolvidos.itens : [],
       },
       custom_fields: {},
       tags: ["abnt", "incendio"],
@@ -846,7 +1287,9 @@ export async function generateOpportunitiesHandler(
       .single();
 
     if (leadErr || !lead) {
-      errors.push(leadErr?.message || `Falha ao criar oportunidade para ${g.clienteNome}`);
+      errors.push(
+        leadErr?.message || `Falha ao criar oportunidade para ${g.clienteNome}`,
+      );
       continue;
     }
 
@@ -859,11 +1302,55 @@ export async function generateOpportunitiesHandler(
       equipment_ids: g.itens.map((i) => i.eq.id as string),
     });
 
+    // Cria rascunho de Proposta Comercial automaticamente se o módulo estiver ligado
+    if (proposalsEnabled && itensResolvidos.ok && itensResolvidos.itens.length > 0) {
+      const validUntil = somarDiasNoFuso(
+        new Date(),
+        padroesProposta.defaultValidDays,
+        fusoOrg,
+      );
+      const { data: proposal, error: propErr } = await supabase
+        .from("crm_proposals")
+        .insert({
+          organization_id: organizationId,
+          lead_id: lead.id,
+          contact_id: resolvedContactId,
+          status: "rascunho",
+          titulo: `Orçamento ABNT — ${g.clienteNome}`,
+          condicoes: padroesProposta.defaultConditions,
+          total_cents: itensResolvidos.totalCents,
+          moeda,
+          valid_until: validUntil,
+          pricing_status: itensResolvidos.pricingStatus,
+          destinatario_nome: g.clienteNome,
+        })
+        .select("id")
+        .single();
+
+      if (!propErr && proposal) {
+        await supabase.from("crm_proposal_items").insert(
+          itensResolvidos.itens.map((it) => ({
+            proposal_id: proposal.id,
+            organization_id: organizationId,
+            product_id: it.product_id,
+            descricao: it.descricao,
+            quantidade: it.quantidade,
+            preco_unitario_cents: it.preco_unitario_cents,
+            desconto_cents: it.desconto_cents,
+            position: it.position,
+          })),
+        );
+        createdProposals += 1;
+      }
+    }
+
     createdLeads += 1;
   }
 
   return {
     created_leads: createdLeads,
+    created_proposals: createdProposals,
+    proposals_enabled: proposalsEnabled,
     skipped,
     ...(errors.length > 0 ? { errors } : {}),
   };

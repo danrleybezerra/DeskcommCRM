@@ -122,4 +122,14 @@ export const generateOpportunitiesSchema = z.object({
   owner_user_id: z.string().uuid().nullable().optional(),
   equipment_ids: z.array(z.string().uuid()).min(1).optional(),
   force_duplicate_cycle: z.boolean().optional().default(false),
+  contact_overrides: z.record(z.string(), z.string().uuid()).optional(),
+  catalog_overrides: z.record(z.string(), z.string().uuid()).optional(),
+});
+
+export const catalogMapUpsertSchema = z.object({
+  tipo: z.string().trim().min(1).max(60),
+  subtipo: z.string().trim().max(160).optional().default(""),
+  capacidade: z.string().trim().max(80).optional().default(""),
+  tipo_servico: z.enum(["inspecao", "recarga", "teste_hidrostatico", "manutencao"]),
+  product_id: z.string().uuid(),
 });
