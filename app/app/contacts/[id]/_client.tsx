@@ -70,6 +70,7 @@ import { AcessosMcpDoContato } from "@/components/contacts/AcessosMcpDoContato";
 import { EmpresaDaProspeccao } from "@/components/crm-b2b/EmpresaDaProspeccao";
 import { PessoaDoContato } from "@/components/crm-b2b/PessoaDoContato";
 import { EquipamentosVinculadosCard } from "@/components/fire-equipments/EquipamentosVinculadosCard";
+import { NovoNegocioDoClienteDialog } from "@/components/crm-b2b/NovoNegocioDoClienteDialog";
 import { linksParaExibir } from "@/lib/leads/links-de-contato";
 import { useTiposDeLink } from "@/hooks/leads/useTiposDeLink";
 import { MOEDA_PADRAO } from "@/lib/money";
@@ -108,6 +109,7 @@ export function ContactDetailClient({
   const canonicalTags = canonicalTagsDoFunil(pipelineQuery.data?.pipeline.settings ?? null);
   const [editOpen, setEditOpen] = useState(false);
   const [anonOpen, setAnonOpen] = useState(false);
+  const [novoNegocioAberto, setNovoNegocioAberto] = useState(false);
   // Juntar com outra ficha (spec 31, PR A): gestor, mesmo gate da fusão. Fica
   // antes dos early returns pelo mesmo motivo dos hooks acima.
   const podeJuntar = roleAtLeast(activeOrg?.role, "manager");
@@ -444,6 +446,15 @@ export function ContactDetailClient({
                 data-testid="juntar-com-outra-ficha"
               >
                 <span>{t("Juntar com outra ficha")}</span>
+              </Button>
+            )}
+            {podeEditarContato && (
+              <Button
+                onClick={() => setNovoNegocioAberto(true)}
+                className="shrink-0"
+                data-testid="novo-negocio-do-contato"
+              >
+                <span>+ {t("Novo negócio")}</span>
               </Button>
             )}
             {podeEditarContato && (
@@ -864,6 +875,15 @@ export function ContactDetailClient({
           contatoAtual={contact}
           open={juntarOpen}
           onOpenChange={setJuntarOpen}
+        />
+      )}
+      {podeEditarContato && !contact.is_anonymized && user.support?.access_mode !== "support_readonly" && (
+        <NovoNegocioDoClienteDialog
+          open={novoNegocioAberto}
+          onOpenChange={setNovoNegocioAberto}
+          clienteNome={displayName}
+          fixedContactId={contactId}
+          onCreated={() => void q.refetch()}
         />
       )}
     </div>

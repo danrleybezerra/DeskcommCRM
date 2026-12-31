@@ -21,6 +21,7 @@ import { CamposDoVinculo, VINCULO_VAZIO, type Vinculo } from "@/components/crm-b
 import { EditarVinculo, type VinculoEmEdicao } from "@/components/crm-b2b/EditarVinculo";
 import { NovoContato, type ContatoInicial } from "@/components/crm-b2b/NovoContato";
 import { JuntarEmailAoContato } from "@/components/crm-b2b/JuntarEmailAoContato";
+import { NovoNegocioDoClienteDialog } from "@/components/crm-b2b/NovoNegocioDoClienteDialog";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
@@ -80,6 +81,7 @@ export function PersonDetailClient({ id }: { id: string }) {
   const [novoContato, setNovoContato] = useState<ContatoInicial | null>(null);
   const [excluirAberto, setExcluirAberto] = useState(false);
   const [excluindo, setExcluindo] = useState(false);
+  const [novoNegocioAberto, setNovoNegocioAberto] = useState(false);
 
   // Mesmos pisos das rotas (issue #3198): ligar telefone é `agent`
   // (PATCH contacts/:id/person); ligar empresa é `agent` (POST company-people, migration 9370);
@@ -229,13 +231,20 @@ export function PersonDetailClient({ id }: { id: string }) {
     <div className="flex flex-col gap-4 p-4 md:p-6">
       <div>
         {voltar}
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <h1 className="text-xl font-semibold">{(data.person.full_name as string)}</h1>
-          {podeExcluirPessoa ? (
-            <Button size="sm" variant="outline" onClick={() => setExcluirAberto(true)}>
-              {t("Excluir pessoa")}
-            </Button>
-          ) : null}
+          <div className="flex flex-wrap gap-2">
+            {podeLigarContato ? (
+              <Button size="sm" onClick={() => setNovoNegocioAberto(true)}>
+                + {t("Novo negócio")}
+              </Button>
+            ) : null}
+            {podeExcluirPessoa ? (
+              <Button size="sm" variant="outline" onClick={() => setExcluirAberto(true)}>
+                {t("Excluir pessoa")}
+              </Button>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -471,6 +480,21 @@ export function PersonDetailClient({ id }: { id: string }) {
         vinculo={emEdicao}
         onFechar={() => setEmEdicao(null)}
         onSalvo={() => void load()}
+      />
+
+      <NovoNegocioDoClienteDialog
+        open={novoNegocioAberto}
+        onOpenChange={setNovoNegocioAberto}
+        clienteNome={data.person.full_name as string}
+        contatosDisponiveis={data.contacts.map((ct) => ({
+          id: String(ct.id),
+          label:
+            (ct.display_name as string) ||
+            (ct.name as string) ||
+            (ct.phone_number as string) ||
+            (ct.email as string) ||
+            String(ct.id),
+        }))}
       />
     </div>
   );

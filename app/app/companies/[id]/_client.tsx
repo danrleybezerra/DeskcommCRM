@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { BuscarEEscolher, mensagemDeErro, type Opcao } from "@/components/crm-b2b/BuscarEEscolher";
 import { CamposDoVinculo, VINCULO_VAZIO, type Vinculo } from "@/components/crm-b2b/CamposDoVinculo";
 import { EquipamentosVinculadosCard } from "@/components/fire-equipments/EquipamentosVinculadosCard";
+import { NovoNegocioDoClienteDialog } from "@/components/crm-b2b/NovoNegocioDoClienteDialog";
 import { AdicionarPessoaComContato } from "@/components/crm-b2b/AdicionarPessoaComContato";
 import { EditarVinculo, type VinculoEmEdicao } from "@/components/crm-b2b/EditarVinculo";
 import { useAuth } from "@/hooks/auth/AuthProvider";
@@ -114,6 +115,7 @@ export function CompanyDetailClient({ id }: Props) {
   const [vinculo, setVinculo] = useState<Vinculo>(VINCULO_VAZIO);
   const [erroDasPessoas, setErroDasPessoas] = useState<string | null>(null);
   const [emEdicao, setEmEdicao] = useState<VinculoEmEdicao | null>(null);
+  const [novoNegocioAberto, setNovoNegocioAberto] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/v1/companies/${id}`);
@@ -282,6 +284,11 @@ export function CompanyDetailClient({ id }: Props) {
           <p className="font-mono text-sm text-muted-foreground">{(c.cnpj as string) || "—"}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {podeEditar ? (
+            <Button onClick={() => setNovoNegocioAberto(true)}>
+              + {t("Novo negócio")}
+            </Button>
+          ) : null}
           <Button variant="outline" onClick={() => void enrich()} disabled={enriching}>
             {enriching ? t("Enriquecendo…") : t("Enriquecer CNPJ")}
           </Button>
@@ -748,6 +755,37 @@ export function CompanyDetailClient({ id }: Props) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <NovoNegocioDoClienteDialog
+        open={novoNegocioAberto}
+        onOpenChange={setNovoNegocioAberto}
+        clienteNome={(c.trade_name as string) || (c.legal_name as string) || t("Empresa")}
+        empresa={{
+          id: String(c.id),
+          nome: (c.trade_name as string) || (c.legal_name as string) || t("Empresa"),
+          cnpj: (c.cnpj as string | null) ?? null,
+          endereco:
+            [c.street, c.number, c.district, c.city, c.state]
+              .filter(Boolean)
+              .join(", ") || null,
+        }}
+        contatosDisponiveis={Array.from(
+          new Map(
+            [...(data.direct_contacts ?? []), ...data.contacts].map((ct) => [
+              String(ct.id),
+              {
+                id: String(ct.id),
+                label:
+                  (ct.display_name as string) ||
+                  (ct.name as string) ||
+                  (ct.phone_number as string) ||
+                  (ct.email as string) ||
+                  String(ct.id),
+              },
+            ]),
+          ).values(),
+        )}
+      />
     </div>
   );
 }
