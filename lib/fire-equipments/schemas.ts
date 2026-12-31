@@ -115,3 +115,11 @@ export const publicSignatureSchema = z.object({
     .startsWith("data:image/png;base64,", "Assinatura inválida")
     .max(600_000),
 });
+
+export const generateOpportunitiesSchema = z.object({
+  pipeline_id: z.string().uuid().optional(),
+  stage_id: z.string().uuid().optional(),
+  owner_user_id: z.string().uuid().nullable().optional(),
+  equipment_ids: z.array(z.string().uuid()).min(1).optional(),
+  force_duplicate_cycle: z.boolean().optional().default(false),
+});

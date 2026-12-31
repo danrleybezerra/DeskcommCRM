@@ -16,6 +16,7 @@ import {
 import { InspecaoDialog } from "@/components/fire-equipments/InspecaoDialog";
 import { HistoricoInspecoesDialog } from "@/components/fire-equipments/HistoricoInspecoesDialog";
 import { RegrasAbntDialog } from "@/components/fire-equipments/RegrasAbntDialog";
+import { GerarOportunidadesDialog } from "@/components/fire-equipments/GerarOportunidadesDialog";
 
 export function EquipamentosClient() {
   const [equipamentos, setEquipamentos] = useState<EquipamentoItem[]>([]);
@@ -34,7 +35,7 @@ export function EquipamentosClient() {
   const [emInspecao, setEmInspecao] = useState<EquipamentoItem | null>(null);
   const [emHistorico, setEmHistorico] = useState<EquipamentoItem | null>(null);
   const [regrasAberto, setRegrasAberto] = useState(false);
-  const [gerandoOps, setGerandoOps] = useState(false);
+  const [gerarOpsAberto, setGerarOpsAberto] = useState(false);
 
   const load = useCallback(async () => {
     setCarregando(true);
@@ -68,28 +69,6 @@ export function EquipamentosClient() {
     return () => clearTimeout(timer);
   }, [load]);
 
-  async function gerarOportunidades() {
-    setGerandoOps(true);
-    try {
-      const res = await fetch("/api/v1/fire-equipments/gerar-oportunidades", {
-        method: "POST",
-      });
-      const j = await res.json().catch(() => null);
-      if (!res.ok) {
-        toast.error(j?.error?.message || "Erro ao gerar oportunidades.");
-        return;
-      }
-      const criadas = j?.data?.created_leads ?? 0;
-      toast.success(
-        criadas > 0
-          ? `${criadas} oportunidade(s) criada(s) no Funil!`
-          : "Nenhuma nova oportunidade pendente para gerar neste ciclo.",
-      );
-    } finally {
-      setGerandoOps(false);
-    }
-  }
-
   async function excluir(id: string) {
     if (!confirm("Remover este equipamento e seu histórico?")) return;
     const res = await fetch(`/api/v1/fire-equipments/${id}`, { method: "DELETE" });
@@ -121,10 +100,9 @@ export function EquipamentosClient() {
           <Button
             variant="outline"
             size="sm"
-            disabled={gerandoOps}
-            onClick={() => void gerarOportunidades()}
+            onClick={() => setGerarOpsAberto(true)}
           >
-            {gerandoOps ? "Gerando..." : "Gerar oportunidades no Funil"}
+            Gerar oportunidades no Funil
           </Button>
           <Link href="/app/equipamentos/novo">
             <Button size="sm">
@@ -341,6 +319,12 @@ export function EquipamentosClient() {
         onOpenChange={setRegrasAberto}
         regras={regras}
         onSalvo={() => void load()}
+      />
+
+      <GerarOportunidadesDialog
+        open={gerarOpsAberto}
+        onOpenChange={setGerarOpsAberto}
+        onConcluido={() => void load()}
       />
     </div>
   );

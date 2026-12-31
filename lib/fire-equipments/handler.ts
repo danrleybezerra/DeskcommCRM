@@ -490,101 +490,302 @@ export async function attachInspectionImageHandler(
   return { ...att, url: signed?.signedUrl ?? null };
 }
 
-export async function generateOpportunitiesHandler(
+export interface GenerateOpportunitiesOptions {
+  pipeline_id?: string;
+  stage_id?: string;
+  owner_user_id?: string | null;
+  equipment_ids?: string[];
+  force_duplicate_cycle?: boolean;
+}
+
+interface PendingGroup {
+  key: string;
+  company_id: string | null;
+  contact_id: string | null;
+  clienteNome: string;
+  company_nome: string | null;
+  company_cnpj: string | null;
+  company_endereco: string | null;
+  itens: Array<{
+    eq: Record<string, unknown>;
+    calc: ReturnType<typeof calcularStatusEquipamento>;
+  }>;
+}
+
+async function loadPendingGroups(
   supabase: SB,
   organizationId: string,
-  actorUserId: string | null = null,
-) {
-  const { data: equipments, error } = await supabase
+  equipmentIdsFilter?: string[],
+): Promise<PendingGroup[]> {
+  let q = supabase
     .from("fire_equipments")
     .select(
-      "*, companies:company_id(id, trade_name, legal_name), contacts:contact_id(id, display_name, name)",
+      "*, companies:company_id(id, trade_name, legal_name, cnpj, street, number, district, city, state, zip_code), contacts:contact_id(id, display_name, name)",
     )
     .eq("organization_id", organizationId)
     .eq("status", "ativo");
 
+  if (equipmentIdsFilter && equipmentIdsFilter.length > 0) {
+    q = q.in("id", equipmentIdsFilter);
+  }
+
+  const { data: equipments, error } = await q;
   if (error) throw new Error(error.message);
 
   const pendentes = (equipments ?? [])
-    .map((eq) => ({ eq, calc: calcularStatusEquipamento(eq) }))
+    .map((eq) => ({ eq: eq as Record<string, unknown>, calc: calcularStatusEquipamento(eq) }))
     .filter(
       ({ calc }) => calc.status_vencimento === "vencido" || calc.status_vencimento === "a_vencer",
     );
 
-  if (pendentes.length === 0) {
-    return { created_leads: 0, skipped: 0 };
-  }
-
-  // Busca funil padrão e primeiro estágio
-  const { data: pipelines } = await supabase
-    .from("pipelines")
-    .select("id, is_default")
-    .eq("organization_id", organizationId)
-    .order("is_default", { ascending: false })
-    .limit(1);
-  const pipelineId = pipelines?.[0]?.id as string | undefined;
-  if (!pipelineId) return { created_leads: 0, skipped: pendentes.length, reason: "no_pipeline" };
-
-  const { data: stages } = await supabase
-    .from("pipeline_stages")
-    .select("id")
-    .eq("pipeline_id", pipelineId)
-    .order("position", { ascending: true })
-    .limit(1);
-  const stageId = stages?.[0]?.id as string | undefined;
-  if (!stageId) return { created_leads: 0, skipped: pendentes.length, reason: "no_stage" };
-
-  const janelaRef = new Date().toISOString().slice(0, 7); // YYYY-MM
-
-  // Agrupa por (company_id ?? contact_id)
-  const grupos = new Map<
-    string,
-    {
-      company_id: string | null;
-      contact_id: string | null;
-      clienteNome: string;
-      itens: typeof pendentes;
-    }
-  >();
+  const grupos = new Map<string, PendingGroup>();
 
   for (const item of pendentes) {
     const cid = (item.eq.company_id as string | null) ?? null;
     const ctid = (item.eq.contact_id as string | null) ?? null;
     const key = cid ? `company:${cid}` : `contact:${ctid}`;
     const existing = grupos.get(key);
-    const comp = item.eq.companies as { trade_name?: string; legal_name?: string } | null;
-    const cont = item.eq.contacts as { display_name?: string; name?: string } | null;
-    const nome =
-      comp?.trade_name || comp?.legal_name || cont?.display_name || cont?.name || "Cliente";
+    const comp = item.eq.companies as {
+      trade_name?: string | null;
+      legal_name?: string | null;
+      cnpj?: string | null;
+      street?: string | null;
+      number?: string | null;
+      district?: string | null;
+      city?: string | null;
+      state?: string | null;
+    } | null;
+    const cont = item.eq.contacts as { display_name?: string | null; name?: string | null } | null;
+    const companyNome = comp?.trade_name || comp?.legal_name || null;
+    const nome = companyNome || cont?.display_name || cont?.name || "Cliente";
+    const endereco = comp
+      ? [comp.street, comp.number, comp.district, comp.city, comp.state]
+          .filter(Boolean)
+          .join(", ") || null
+      : null;
+
     if (existing) {
       existing.itens.push(item);
       if (!existing.contact_id && ctid) existing.contact_id = ctid;
     } else {
       grupos.set(key, {
+        key,
         company_id: cid,
         contact_id: ctid,
         clienteNome: nome,
+        company_nome: companyNome,
+        company_cnpj: comp?.cnpj ?? null,
+        company_endereco: endereco,
         itens: [item],
       });
     }
   }
 
-  let createdLeads = 0;
-  let skipped = 0;
+  return Array.from(grupos.values());
+}
 
-  for (const g of grupos.values()) {
-    let dupQ = supabase
-      .from("fire_equipment_opportunities")
+export async function previewOpportunitiesHandler(
+  supabase: SB,
+  organizationId: string,
+) {
+  const [{ data: pipelines, error: pipErr }, { data: stages, error: stErr }, grupos] =
+    await Promise.all([
+      supabase
+        .from("crm_pipelines")
+        .select("id, name, is_default, position")
+        .eq("organization_id", organizationId)
+        .eq("is_archived", false)
+        .order("is_default", { ascending: false })
+        .order("position", { ascending: true }),
+      supabase
+        .from("crm_stages")
+        .select("id, pipeline_id, name, position, is_won, is_lost")
+        .eq("organization_id", organizationId)
+        .eq("is_archived", false)
+        .order("position", { ascending: true }),
+      loadPendingGroups(supabase, organizationId),
+    ]);
+
+  if (pipErr) throw new Error(pipErr.message);
+  if (stErr) throw new Error(stErr.message);
+
+  const stagesPorPipeline = new Map<
+    string,
+    Array<{ id: string; name: string; position: number; is_won: boolean; is_lost: boolean }>
+  >();
+  for (const st of stages ?? []) {
+    const pid = st.pipeline_id as string;
+    const arr = stagesPorPipeline.get(pid) ?? [];
+    arr.push({
+      id: st.id as string,
+      name: st.name as string,
+      position: Number(st.position ?? 0),
+      is_won: Boolean(st.is_won),
+      is_lost: Boolean(st.is_lost),
+    });
+    stagesPorPipeline.set(pid, arr);
+  }
+
+  const janelaRef = new Date().toISOString().slice(0, 7);
+  const { data: opsCiclo } = await supabase
+    .from("fire_equipment_opportunities")
+    .select("company_id, contact_id, lead_id")
+    .eq("organization_id", organizationId)
+    .eq("janela_referencia", janelaRef);
+
+  const geradasNoCiclo = new Map<string, string>();
+  for (const op of opsCiclo ?? []) {
+    const k = op.company_id
+      ? `company:${op.company_id}`
+      : op.contact_id
+        ? `contact:${op.contact_id}`
+        : "";
+    if (k && op.lead_id) geradasNoCiclo.set(k, op.lead_id as string);
+  }
+
+  return {
+    janela_referencia: janelaRef,
+    pipelines: (pipelines ?? []).map((p) => ({
+      id: p.id as string,
+      name: p.name as string,
+      is_default: Boolean(p.is_default),
+      stages: stagesPorPipeline.get(p.id as string) ?? [],
+    })),
+    oportunidades: grupos.map((g) => ({
+      key: g.key,
+      company_id: g.company_id,
+      contact_id: g.contact_id,
+      cliente_nome: g.clienteNome,
+      already_generated_in_cycle: geradasNoCiclo.has(g.key),
+      existing_lead_id: geradasNoCiclo.get(g.key) ?? null,
+      equipments: g.itens.map(({ eq, calc }) => ({
+        id: eq.id as string,
+        tipo: eq.tipo as string,
+        tipo_nome: nomeParaTipo(eq.tipo as string),
+        subtipo: (eq.subtipo as string | null) ?? null,
+        capacidade: (eq.capacidade as string | null) ?? null,
+        capacidade_extintora: (eq.capacidade_extintora as string | null) ?? null,
+        localizacao: (eq.localizacao as string | null) ?? null,
+        status_vencimento: calc.status_vencimento,
+        proximo_vencimento: calc.proximo_vencimento,
+        servicos_pendentes: calc.servicos_pendentes,
+      })),
+    })),
+  };
+}
+
+export async function generateOpportunitiesHandler(
+  supabase: SB,
+  organizationId: string,
+  actorUserId: string | null = null,
+  options: GenerateOpportunitiesOptions = {},
+) {
+  const grupos = await loadPendingGroups(supabase, organizationId, options.equipment_ids);
+  if (grupos.length === 0) {
+    return { created_leads: 0, skipped: 0, reason: "no_pending_equipments" };
+  }
+
+  // Busca funil (informado ou padrão da org)
+  let pipelineId = options.pipeline_id;
+  if (pipelineId) {
+    const { data: pip } = await supabase
+      .from("crm_pipelines")
       .select("id")
       .eq("organization_id", organizationId)
-      .eq("janela_referencia", janelaRef);
-    if (g.company_id) dupQ = dupQ.eq("company_id", g.company_id);
-    else if (g.contact_id) dupQ = dupQ.eq("contact_id", g.contact_id);
+      .eq("id", pipelineId)
+      .eq("is_archived", false)
+      .maybeSingle();
+    if (!pip) pipelineId = undefined;
+  }
+  if (!pipelineId) {
+    const { data: pipelines } = await supabase
+      .from("crm_pipelines")
+      .select("id, is_default")
+      .eq("organization_id", organizationId)
+      .eq("is_archived", false)
+      .order("is_default", { ascending: false })
+      .order("position", { ascending: true })
+      .limit(1);
+    pipelineId = pipelines?.[0]?.id as string | undefined;
+  }
+  if (!pipelineId) {
+    return { created_leads: 0, skipped: grupos.length, reason: "no_pipeline" };
+  }
 
-    const { data: dup } = await dupQ.maybeSingle();
-    if (dup) {
-      skipped += 1;
-      continue;
+  // Busca etapa (informada ou primeira etapa aberta do funil)
+  let stageId = options.stage_id;
+  if (stageId) {
+    const { data: st } = await supabase
+      .from("crm_stages")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq("pipeline_id", pipelineId)
+      .eq("id", stageId)
+      .eq("is_archived", false)
+      .maybeSingle();
+    if (!st) stageId = undefined;
+  }
+  if (!stageId) {
+    const { data: stages } = await supabase
+      .from("crm_stages")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq("pipeline_id", pipelineId)
+      .eq("is_archived", false)
+      .eq("is_won", false)
+      .eq("is_lost", false)
+      .order("position", { ascending: true })
+      .limit(1);
+    stageId = stages?.[0]?.id as string | undefined;
+  }
+  if (!stageId) {
+    return { created_leads: 0, skipped: grupos.length, reason: "no_stage" };
+  }
+
+  const janelaRef = new Date().toISOString().slice(0, 7); // YYYY-MM
+
+  let createdLeads = 0;
+  let skipped = 0;
+  const errors: string[] = [];
+
+  for (const g of grupos) {
+    if (!options.force_duplicate_cycle) {
+      let dupQ = supabase
+        .from("fire_equipment_opportunities")
+        .select("id")
+        .eq("organization_id", organizationId)
+        .eq("janela_referencia", janelaRef);
+      if (g.company_id) dupQ = dupQ.eq("company_id", g.company_id);
+      else if (g.contact_id) dupQ = dupQ.eq("contact_id", g.contact_id);
+
+      const { data: dup } = await dupQ.maybeSingle();
+      if (dup) {
+        skipped += 1;
+        continue;
+      }
+    }
+
+    // Se o equipamento está vinculado só à empresa, tenta localizar o primeiro contato vinculado à empresa
+    let resolvedContactId = g.contact_id;
+    if (!resolvedContactId && g.company_id) {
+      const { data: cp } = await supabase
+        .from("company_people")
+        .select("person_id")
+        .eq("organization_id", organizationId)
+        .eq("company_id", g.company_id)
+        .limit(1)
+        .maybeSingle();
+      if (cp?.person_id) {
+        const { data: ct } = await supabase
+          .from("contacts")
+          .select("id")
+          .eq("organization_id", organizationId)
+          .eq("person_id", cp.person_id)
+          .is("is_merged_into", null)
+          .limit(1)
+          .maybeSingle();
+        if (ct?.id) resolvedContactId = ct.id as string;
+      }
     }
 
     const linhas = g.itens.map(({ eq, calc }) => {
@@ -605,35 +806,54 @@ export async function generateOpportunitiesHandler(
     })`;
     const description = `Equipamentos com inspeção/recarga/teste vencidos ou próximos do vencimento (${janelaRef}):\n\n${linhas.join("\n")}`;
 
+    const leadInsert: Record<string, unknown> = {
+      organization_id: organizationId,
+      pipeline_id: pipelineId,
+      stage_id: stageId,
+      contact_id: resolvedContactId,
+      title,
+      description,
+      status: "open",
+      position_in_stage: 1000,
+      source: "fire_abnt",
+      source_metadata: {
+        janela_referencia: janelaRef,
+        total_equipamentos: g.itens.length,
+        company_id: g.company_id,
+        equipment_ids: g.itens.map((i) => i.eq.id as string),
+      },
+      custom_fields: {},
+      tags: ["abnt", "incendio"],
+      created_by_user_id: actorUserId,
+      valor_pelas_vendas: false,
+      billing_to: g.company_id ? "company" : resolvedContactId ? "contact" : null,
+      billing_company_name: g.company_nome,
+      billing_tax_id: g.company_cnpj,
+      billing_address: g.company_endereco,
+      billing_address_same_as_delivery: true,
+    };
+
+    if (options.owner_user_id) {
+      leadInsert.owner_user_id = options.owner_user_id;
+      leadInsert.owner_kind = "user";
+      leadInsert.assigned_at = new Date().toISOString();
+    }
+
     const { data: lead, error: leadErr } = await supabase
       .from("crm_leads")
-      .insert({
-        organization_id: organizationId,
-        pipeline_id: pipelineId,
-        stage_id: stageId,
-        company_id: g.company_id,
-        contact_id: g.contact_id,
-        title,
-        description,
-        status: "open",
-        position_in_stage: 0,
-        source: "fire_abnt",
-        source_metadata: { janela_referencia: janelaRef, total_equipamentos: g.itens.length },
-        custom_fields: {},
-        tags: ["abnt", "incendio"],
-        created_by: actorUserId,
-        valor_pelas_vendas: false,
-        billing_address_same_as_delivery: true,
-      })
+      .insert(leadInsert)
       .select("id")
       .single();
 
-    if (leadErr || !lead) continue;
+    if (leadErr || !lead) {
+      errors.push(leadErr?.message || `Falha ao criar oportunidade para ${g.clienteNome}`);
+      continue;
+    }
 
     await supabase.from("fire_equipment_opportunities").insert({
       organization_id: organizationId,
       company_id: g.company_id,
-      contact_id: g.contact_id,
+      contact_id: resolvedContactId,
       janela_referencia: janelaRef,
       lead_id: lead.id,
       equipment_ids: g.itens.map((i) => i.eq.id as string),
@@ -642,7 +862,11 @@ export async function generateOpportunitiesHandler(
     createdLeads += 1;
   }
 
-  return { created_leads: createdLeads, skipped };
+  return {
+    created_leads: createdLeads,
+    skipped,
+    ...(errors.length > 0 ? { errors } : {}),
+  };
 }
 
 export async function getInspectionForPrintOrPublic(
