@@ -303,6 +303,16 @@ export const NAV_CATALOG = [
     modulo: "crm_b2b",
   },
   {
+    href: "/app/equipamentos",
+    label: "Incêndio / ABNT",
+    description: "Equipamentos, checklists ABNT, inspeções e vencimentos recorrentes.",
+    icon: "Fire",
+    group: "crm",
+    section: "O dia a dia da venda",
+    sidebar: true,
+    minRole: "viewer",
+  },
+  {
     href: "/app/people",
     label: "Pessoas",
     description: "Decisores e contatos ligados a empresas, com vários telefones.",
@@ -312,6 +322,16 @@ export const NAV_CATALOG = [
     minRole: "viewer",
     // Módulo opcional da instalação, desligado por padrão (doc 68, #1621).
     modulo: "crm_b2b",
+  },
+  {
+    href: "/app/equipamentos",
+    label: "Incêndio / ABNT",
+    description: "Equipamentos, checklists ABNT, inspeções e vencimentos recorrentes.",
+    icon: "Fire",
+    group: "crm",
+    section: "O dia a dia da venda",
+    sidebar: true,
+    minRole: "viewer",
   },
   {
     // Extraída do PR #418 (@clinicacentrodosorrisosc-code). Fica no CRM e no

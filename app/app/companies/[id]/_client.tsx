@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { BuscarEEscolher, mensagemDeErro, type Opcao } from "@/components/crm-b2b/BuscarEEscolher";
 import { CamposDoVinculo, VINCULO_VAZIO, type Vinculo } from "@/components/crm-b2b/CamposDoVinculo";
+import { EquipamentosVinculadosCard } from "@/components/fire-equipments/EquipamentosVinculadosCard";
 import { AdicionarPessoaComContato } from "@/components/crm-b2b/AdicionarPessoaComContato";
 import { EditarVinculo, type VinculoEmEdicao } from "@/components/crm-b2b/EditarVinculo";
 import { useAuth } from "@/hooks/auth/AuthProvider";
@@ -516,6 +517,10 @@ export function CompanyDetailClient({ id }: Props) {
             </ul>
           )}
         </Card>
+
+        <div className="md:col-span-2">
+          <EquipamentosVinculadosCard companyId={id} podeEditar={podeEditarVinculo} />
+        </div>
       </div>
 
       <BuscarEEscolher

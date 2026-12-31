@@ -69,6 +69,7 @@ import { ListaDeLinks } from "@/components/contacts/ListaDeLinks";
 import { AcessosMcpDoContato } from "@/components/contacts/AcessosMcpDoContato";
 import { EmpresaDaProspeccao } from "@/components/crm-b2b/EmpresaDaProspeccao";
 import { PessoaDoContato } from "@/components/crm-b2b/PessoaDoContato";
+import { EquipamentosVinculadosCard } from "@/components/fire-equipments/EquipamentosVinculadosCard";
 import { linksParaExibir } from "@/lib/leads/links-de-contato";
 import { useTiposDeLink } from "@/hooks/leads/useTiposDeLink";
 import { MOEDA_PADRAO } from "@/lib/money";
@@ -713,6 +714,15 @@ export function ContactDetailClient({
               <CartaoDaCarteira contactId={contactId} />
             </div>
           )}
+          <div className="mt-4">
+            <EquipamentosVinculadosCard
+              contactId={contactId}
+              podeEditar={Boolean(
+                (user.is_platform_admin && !user.support) ||
+                  (activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent),
+              )}
+            />
+          </div>
           <div className="mt-4">
             <RoteirosDoContato contactId={contactId} />
           </div>
