@@ -139,6 +139,25 @@ export function PessoaDoContato({
     return falha;
   }
 
+  async function criarEVincularEmpresa(texto: string) {
+    const digitos = texto.replace(/\D/g, "");
+    const payload =
+      digitos.length === 14
+        ? { cnpj: texto }
+        : { trade_name: texto, legal_name: texto };
+    const res = await fetch("/api/v1/companies", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const falha = await mensagemDeErro(res, t("Não foi possível cadastrar a empresa."));
+    if (falha) return falha;
+    const json = await res.json().catch(() => null);
+    const novaId = json?.data?.id as string | undefined;
+    if (!novaId) return t("Não foi possível cadastrar a empresa.");
+    return vincularEmpresa({ id: novaId, titulo: texto });
+  }
+
   async function desvincularEmpresa(linkId: string) {
     setErro(null);
     const res = await fetch(
@@ -233,6 +252,7 @@ export function PessoaDoContato({
         placeholder={t("Buscar empresa por nome ou CNPJ")}
         rotuloConfirmar={t("Vincular")}
         onConfirmar={vincularEmpresa}
+        criarNovo={{ rotulo: t("Cadastrar nova empresa"), acao: criarEVincularEmpresa }}
       >
         <CamposDoVinculo valor={vinculo} onChange={setVinculo} />
       </BuscarEEscolher>

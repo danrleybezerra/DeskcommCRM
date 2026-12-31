@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X } from "@/lib/ui/icons";
+import { Plus, X } from "@/lib/ui/icons";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { mensagemDeErro } from "@/components/crm-b2b/BuscarEEscolher";
 import { useT } from "@/hooks/i18n/useT";
 
 export interface EmpresaSelecionada {
@@ -33,6 +34,8 @@ export function SeletorDeEmpresas({
   const [opcoes, setOpcoes] = useState<EmpresaApi[]>([]);
   const [moduloAtivo, setModuloAtivo] = useState<boolean | null>(null);
   const [aberto, setAberto] = useState(false);
+  const [criando, setCriando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelado = false;
@@ -79,6 +82,39 @@ export function SeletorDeEmpresas({
     onChange(selecionadas.filter((e) => e.id !== id));
   }
 
+  async function cadastrarEmpresa() {
+    const texto = busca.trim();
+    if (!texto || criando) return;
+    setCriando(true);
+    setErro(null);
+    const digitos = texto.replace(/\D/g, "");
+    const payload =
+      digitos.length === 14
+        ? { cnpj: texto }
+        : { trade_name: texto, legal_name: texto };
+    try {
+      const res = await fetch("/api/v1/companies", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const falha = await mensagemDeErro(res, t("Não foi possível cadastrar a empresa."));
+      if (falha) {
+        setErro(falha);
+        return;
+      }
+      const json = await res.json().catch(() => null);
+      const nova = json?.data as EmpresaApi | undefined;
+      if (nova?.id) {
+        adicionar(nova);
+      }
+    } finally {
+      setCriando(false);
+    }
+  }
+
+  const termo = busca.trim();
+
   return (
     <div className="space-y-2">
       <Label htmlFor="nc-empresas">
@@ -106,17 +142,18 @@ export function SeletorDeEmpresas({
         <Input
           id="nc-empresas"
           value={busca}
-          disabled={disabled}
+          disabled={disabled || criando}
           onFocus={() => setAberto(true)}
           onBlur={() => setTimeout(() => setAberto(false), 150)}
           onChange={(e) => {
             setBusca(e.target.value);
+            setErro(null);
             setAberto(true);
           }}
           placeholder={t("Buscar empresa por nome ou CNPJ...")}
         />
-        {aberto && disponiveis.length > 0 ? (
-          <ul className="absolute z-50 mt-1 max-h-44 w-full overflow-auto rounded-md border bg-popover p-1 text-sm shadow-md">
+        {aberto && (disponiveis.length > 0 || termo.length > 0) ? (
+          <ul className="absolute z-50 mt-1 max-h-48 w-full overflow-auto rounded-md border bg-popover p-1 text-sm shadow-md">
             {disponiveis.map((emp) => {
               const nome = emp.trade_name || emp.legal_name || emp.id;
               return (
@@ -139,9 +176,32 @@ export function SeletorDeEmpresas({
                 </li>
               );
             })}
+            {termo.length > 0 ? (
+              <li>
+                <button
+                  type="button"
+                  disabled={criando}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    void cadastrarEmpresa();
+                  }}
+                  className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-left text-primary hover:bg-accent"
+                >
+                  <Plus className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    {criando ? t("Cadastrando...") : `${t("Cadastrar empresa")}: "${termo}"`}
+                  </span>
+                </button>
+              </li>
+            ) : null}
           </ul>
         ) : null}
       </div>
+      {erro ? (
+        <p className="text-xs text-destructive" role="alert">
+          {erro}
+        </p>
+      ) : null}
     </div>
   );
 }
