@@ -932,13 +932,15 @@ export async function previewOpportunitiesHandler(
   const janelaRef = new Date().toISOString().slice(0, 7);
   const { data: opsCiclo } = await supabase
     .from("fire_equipment_opportunities")
-    .select("company_id, contact_id, lead_id")
+    .select("company_id, contact_id, lead_id, crm_leads:lead_id(id, status)")
     .eq("organization_id", organizationId)
     .eq("janela_referencia", janelaRef)
     .not("lead_id", "is", null);
 
   const geradasNoCiclo = new Map<string, string>();
   for (const op of opsCiclo ?? []) {
+    const lead = op.crm_leads as { id?: string; status?: string } | null;
+    if (!lead?.id) continue;
     const k = op.company_id
       ? `company:${op.company_id}`
       : op.contact_id
@@ -947,8 +949,10 @@ export async function previewOpportunitiesHandler(
     if (k && op.lead_id) geradasNoCiclo.set(k, op.lead_id as string);
   }
 
+  const gruposPendentes = grupos.filter((g) => !geradasNoCiclo.has(g.key));
+
   const oportunidadesEnriquecidas = await Promise.all(
-    grupos.map(async (g) => {
+    gruposPendentes.map(async (g) => {
       let resolvedContactId = g.contact_id;
       let resolvedContactName: string | null = null;
       if (resolvedContactId) {

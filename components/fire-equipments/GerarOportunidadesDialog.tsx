@@ -108,7 +108,6 @@ export function GerarOportunidadesDialog({
   const [ownerUserId, setOwnerUserId] = useState("");
   const [selectedEqIds, setSelectedEqIds] = useState<Set<string>>(new Set());
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
-  const [forceDuplicate, setForceDuplicate] = useState(false);
 
   const [contactOverrides, setContactOverrides] = useState<
     Record<string, { id: string; nome: string }>
@@ -165,13 +164,10 @@ export function GerarOportunidadesDialog({
 
       const iniciais = new Set<string>();
       for (const op of ops) {
-        if (!op.already_generated_in_cycle) {
-          for (const eq of op.equipments) iniciais.add(eq.id);
-        }
+        for (const eq of op.equipments) iniciais.add(eq.id);
       }
       setSelectedEqIds(iniciais);
       setExpandedKeys(new Set());
-      setForceDuplicate(false);
       setOwnerUserId("");
       setContactOverrides({});
       setContatoEditandoKey(null);
@@ -325,16 +321,6 @@ export function GerarOportunidadesDialog({
     return count;
   }, [oportunidades, selectedEqIds]);
 
-  const temJaGeradoSelecionado = useMemo(
-    () =>
-      oportunidades.some(
-        (op) =>
-          op.already_generated_in_cycle &&
-          op.equipments.some((e) => selectedEqIds.has(e.id)),
-      ),
-    [oportunidades, selectedEqIds],
-  );
-
   async function confirmarAlocacao() {
     setErro(null);
     if (!pipelineId || !stageId) {
@@ -361,7 +347,6 @@ export function GerarOportunidadesDialog({
           stage_id: stageId,
           owner_user_id: ownerUserId || null,
           equipment_ids: Array.from(selectedEqIds),
-          force_duplicate_cycle: forceDuplicate || temJaGeradoSelecionado,
           contact_overrides: contactOverridesPayload,
         }),
       });
@@ -518,7 +503,7 @@ export function GerarOportunidadesDialog({
 
               {oportunidades.length === 0 ? (
                 <div className="rounded-md border border-dashed p-5 text-center text-xs text-muted-foreground">
-                  Nenhum equipamento vencido ou a vencer encontrado.
+                  Nenhuma nova oportunidade pendente para alocar neste ciclo ({janelaRef || "atual"}).
                 </div>
               ) : (
                 <div className="max-h-[45vh] space-y-2 overflow-y-auto pr-1">
@@ -594,11 +579,6 @@ export function GerarOportunidadesDialog({
                               {qtdSelecionada}/{op.equipments.length}{" "}
                               {op.equipments.length === 1 ? "item" : "itens"}
                             </Badge>
-                            {op.already_generated_in_cycle ? (
-                              <Badge variant="outline">
-                                Já gerada em {janelaRef}
-                              </Badge>
-                            ) : null}
                           </div>
                         </div>
 
@@ -783,20 +763,6 @@ export function GerarOportunidadesDialog({
                   })}
                 </div>
               )}
-
-              {oportunidades.some((op) => op.already_generated_in_cycle) ? (
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={forceDuplicate || temJaGeradoSelecionado}
-                    onChange={(e) => setForceDuplicate(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-primary"
-                  />
-                  <span>
-                    Permitir gerar nova oportunidade mesmo se o cliente já recebeu uma neste mês ({janelaRef})
-                  </span>
-                </label>
-              ) : null}
             </div>
 
             {erro ? (
