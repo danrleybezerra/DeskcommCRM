@@ -221,6 +221,7 @@ export const createLeadSchema = z.object({
   title: z.string().min(2).max(200),
   description: z.string().max(2000).nullable().optional(),
   contact_id: z.string().uuid().nullable().optional(),
+  company_id: z.string().uuid().nullable().optional(),
   value_cents: z.coerce.number().int().nonnegative().nullable().optional(),
   /**
    * O VALOR RECORRENTE, ao lado do valor único (fatia 1 da #3602).
@@ -298,6 +299,7 @@ export const updateLeadSchema = z.object({
   title: z.string().min(2).max(200).optional(),
   description: z.string().max(2000).nullable().optional(),
   contact_id: z.string().uuid().nullable().optional(),
+  company_id: z.string().uuid().nullable().optional(),
   value_cents: z.coerce.number().int().nonnegative().nullable().optional(),
   /**
    * O VALOR RECORRENTE, ao lado do valor único (fatia 1 da #3602).

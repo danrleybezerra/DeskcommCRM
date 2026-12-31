@@ -26,6 +26,8 @@ import { ScoreSlot } from "./ScoreSlot";
 import { ClassificacaoComercial } from "./ClassificacaoComercial";
 import { LeadTimeline } from "./LeadTimeline";
 import { PropostasDoNegocio } from "./PropostasDoNegocio";
+import { EmpresaDoNegocio } from "./EmpresaDoNegocio";
+import { EquipamentosDoNegocio } from "@/components/fire-equipments/EquipamentosDoNegocio";
 import { TarefasDoNegocio } from "./TarefasDoNegocio";
 import { OwnerBadge } from "./OwnerBadge";
 import { EtapaNoDossie } from "./EtapaNoDossie";
@@ -562,6 +564,26 @@ export function LeadDossier({
     />
   );
 
+  const empresaDoNegocio = (
+    <EmpresaDoNegocio
+      leadId={lead.id}
+      companyId={
+        lead.company_id ??
+        (typeof (lead.source_metadata as Record<string, unknown> | undefined)?.company_id === "string"
+          ? ((lead.source_metadata as Record<string, unknown>).company_id as string)
+          : null)
+      }
+      podeEditar={podeEditarTarefas}
+    />
+  );
+
+  const equipamentosDoNegocio = (
+    <EquipamentosDoNegocio
+      leadId={lead.id}
+      podeEditar={podeEditarTarefas}
+    />
+  );
+
   /**
    * ⭐ A PÁGINA INTEIRA (#4151).
    *
@@ -621,6 +643,7 @@ export function LeadDossier({
           {/* O que se lê e se preenche. */}
           <div className="flex min-w-0 flex-col gap-4">
             {contato}
+            {empresaDoNegocio}
             {numeros}
             {dadosDoNegocio}
             {vendas}
@@ -630,6 +653,7 @@ export function LeadDossier({
             {tarefas}
             {linhaDoTempo}
             {propostas}
+            {equipamentosDoNegocio}
           </div>
         </div>
       </div>
@@ -681,12 +705,14 @@ export function LeadDossier({
         {classificacaoComercial}
         {conversa}
         {contato}
+        {empresaDoNegocio}
         {numeros}
         {dadosDoNegocio}
         {vendas}
         {tarefas}
         {linhaDoTempo}
         {propostas}
+        {equipamentosDoNegocio}
       </SheetContent>
     </Sheet>
   );

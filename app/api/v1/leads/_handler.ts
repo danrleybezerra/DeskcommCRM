@@ -1017,6 +1017,7 @@ export async function createLeadHandler(
     title: input.title,
     description: input.description ?? null,
     contact_id: input.contact_id ?? null,
+    company_id: input.company_id ?? null,
     value_cents: input.value_cents ?? null,
     // O VALOR RECORRENTE — as três colunas da fatia 1 da #3602, SEMPRE
     // nomeadas (nulas quando o negócio não tem recorrência). `value_cents`
@@ -1322,6 +1323,7 @@ export async function updateLeadHandler(
   if (input.title !== undefined) patch.title = input.title;
   if (input.description !== undefined) patch.description = input.description;
   if (input.contact_id !== undefined) patch.contact_id = input.contact_id;
+  if (input.company_id !== undefined) patch.company_id = input.company_id;
   // Com venda registrada (`valor_pelas_vendas = true`), `value_cents` é derivado
   // pelo gatilho das vendas (migration 9450) e não pode ser sobrescrito por
   // PATCH/MCP/API. Ignorar preserva o restante da edição (ex.: ficha aberta

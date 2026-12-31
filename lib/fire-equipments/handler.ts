@@ -1304,7 +1304,7 @@ export async function generateOpportunitiesHandler(
     );
     const totalCents = itensResolvidos.ok ? itensResolvidos.totalCents : 0;
 
-    const title = `Manutenção Incêndio (ABNT) — ${g.clienteNome} (${g.itens.length} ${
+    const title = `${g.clienteNome} — Manutenção Incêndio (ABNT) (${g.itens.length} ${
       g.itens.length === 1 ? "item" : "itens"
     })`;
     const description = `Equipamentos com inspeção/recarga/teste vencidos ou próximos do vencimento (${janelaRef}):\n\n${linhas.join("\n")}`;
@@ -1314,6 +1314,7 @@ export async function generateOpportunitiesHandler(
       pipeline_id: pipelineId,
       stage_id: stageId,
       contact_id: resolvedContactId,
+      company_id: g.company_id,
       title,
       description,
       status: "open",

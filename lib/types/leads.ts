@@ -39,6 +39,7 @@ export interface Lead {
   pipeline_id: string;
   stage_id: string;
   contact_id: string | null;
+  company_id?: string | null;
   title: string;
   description: string | null;
   status: LeadStatus;

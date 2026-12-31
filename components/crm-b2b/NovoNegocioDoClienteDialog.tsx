@@ -105,7 +105,7 @@ export function NovoNegocioDoClienteDialog({
   useEffect(() => {
     if (!open) return;
     setErro(null);
-    setTitle(clienteNome ? `Negócio — ${clienteNome}` : "");
+    setTitle(clienteNome ? `${clienteNome} — Nova Oportunidade` : "");
     setValorTexto("");
     setExpectedCloseDate("");
     setDescription("");
@@ -180,6 +180,7 @@ export function NovoNegocioDoClienteDialog({
     }
 
     if (empresa) {
+      payload.company_id = empresa.id;
       payload.billing_to = "company";
       payload.billing_company_name = empresa.nome;
       if (empresa.cnpj) payload.billing_tax_id = empresa.cnpj;
