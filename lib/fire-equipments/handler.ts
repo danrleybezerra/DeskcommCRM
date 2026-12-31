@@ -711,7 +711,7 @@ export async function signPublicInspectionHandler(
     .maybeSingle();
 
   if (error || !ins) {
-    throw new ApiError(404, "not_found", undefined, undefined, "Inspeção não encontrada.");
+    throw new ApiError(404, "not_found", undefined, "public-signature", "Inspeção não encontrada.");
   }
 
   const base64 = body.signature_data_url.replace(/^data:image\/png;base64,/, "");
@@ -723,7 +723,7 @@ export async function signPublicInspectionHandler(
     .upload(sigPath, buffer, { contentType: "image/png", upsert: true });
 
   if (upErr) {
-    throw new ApiError(500, "internal_error", undefined, undefined, upErr.message);
+    throw new ApiError(500, "internal_error", undefined, "public-signature", upErr.message);
   }
 
   const { data: updated, error: updErr } = await admin
@@ -740,7 +740,7 @@ export async function signPublicInspectionHandler(
     .single();
 
   if (updErr) {
-    throw new ApiError(500, "internal_error", undefined, undefined, updErr.message);
+    throw new ApiError(500, "internal_error", undefined, "public-signature", updErr.message);
   }
 
   return updated;
