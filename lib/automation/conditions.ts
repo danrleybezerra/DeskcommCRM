@@ -103,6 +103,7 @@ export const CAMPOS_ALTERAVEIS_DO_NEGOCIO: Record<
   title: "Título",
   description: "Descrição",
   contact_id: "Contato",
+  company_id: "Empresa",
   value_cents: "Valor",
   recurring_value_cents: "Valor recorrente",
   recurring_period: "Periodicidade",
