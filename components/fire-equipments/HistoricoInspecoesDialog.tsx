@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { nomeParaTipo } from "@/lib/fire-equipments/abnt-defaults";
 import type { EquipamentoItem } from "./EquipamentoFormDialog";
 
 interface InspectionAttachment {
@@ -77,7 +78,7 @@ export function HistoricoInspecoesDialog({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            Histórico de inspeções — {equipamento.tipo.toUpperCase()}{" "}
+            Histórico de inspeções — {nomeParaTipo(equipamento.tipo)}{" "}
             {equipamento.subtipo ? `(${equipamento.subtipo})` : ""}
           </DialogTitle>
         </DialogHeader>

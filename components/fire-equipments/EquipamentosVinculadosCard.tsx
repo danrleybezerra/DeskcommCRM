@@ -6,6 +6,7 @@ import { Plus } from "@/lib/ui/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { nomeParaTipo } from "@/lib/fire-equipments/abnt-defaults";
 import {
   type EquipamentoItem,
   type RegraAbnt,
@@ -95,8 +96,16 @@ export function EquipamentosVinculadosCard({
             >
               <div className="space-y-0.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium uppercase">{eq.tipo}</span>
+                  <span className="font-medium">{nomeParaTipo(eq.tipo)}</span>
                   {eq.subtipo ? <span className="text-muted-foreground">· {eq.subtipo}</span> : null}
+                  {eq.capacidade ? (
+                    <span className="text-xs text-muted-foreground">· {eq.capacidade}</span>
+                  ) : null}
+                  {eq.capacidade_extintora ? (
+                    <Badge variant="outline" className="text-[11px]">
+                      {eq.capacidade_extintora}
+                    </Badge>
+                  ) : null}
                   {eq.localizacao ? (
                     <span className="text-xs text-muted-foreground">({eq.localizacao})</span>
                   ) : null}

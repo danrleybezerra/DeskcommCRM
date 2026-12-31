@@ -26,6 +26,7 @@ export interface EquipamentoItem {
   numero_patrimonio?: string | null;
   localizacao?: string | null;
   capacidade?: string | null;
+  capacidade_extintora?: string | null;
   fabricante?: string | null;
   ano_fabricacao?: number | null;
   status: "ativo" | "inativo" | "substituido";

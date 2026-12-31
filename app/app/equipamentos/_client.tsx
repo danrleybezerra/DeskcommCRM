@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { nomeParaTipo } from "@/lib/fire-equipments/abnt-defaults";
 import {
   type EquipamentoItem,
   type RegraAbnt,
@@ -177,7 +178,7 @@ export function EquipamentosClient() {
         <Input
           value={busca}
           onChange={(e) => setBusca(e.target.value)}
-          placeholder="Buscar por localização, série, patrimônio, selo INMETRO..."
+          placeholder="Buscar por localização, capacidade, série, patrimônio, selo INMETRO..."
           className="sm:max-w-sm"
         />
         <div className="flex flex-wrap gap-1.5">
@@ -221,9 +222,15 @@ export function EquipamentosClient() {
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold uppercase">{eq.tipo}</span>
+                    <span className="font-semibold">{nomeParaTipo(eq.tipo)}</span>
                     {eq.subtipo ? (
                       <span className="text-sm font-medium">{eq.subtipo}</span>
+                    ) : null}
+                    {eq.capacidade ? (
+                      <Badge variant="secondary">{eq.capacidade}</Badge>
+                    ) : null}
+                    {eq.capacidade_extintora ? (
+                      <Badge variant="outline">Cap. {eq.capacidade_extintora}</Badge>
                     ) : null}
                     {eq.norma_abnt ? (
                       <Badge variant="outline">{eq.norma_abnt}</Badge>

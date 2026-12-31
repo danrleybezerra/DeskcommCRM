@@ -13,6 +13,8 @@ import { Label } from "@/components/ui/label";
 import {
   REGRAS_ABNT_PADRAO,
   adicionarMeses,
+  capacidadesExtintorasPara,
+  especificacaoDoSubtipo,
   opcoesParaTipo,
 } from "@/lib/fire-equipments/abnt-defaults";
 import type { EquipamentoItem, RegraAbnt } from "./EquipamentoFormDialog";
@@ -26,6 +28,7 @@ interface ItemLote {
   tipoNome: string;
   subtipo: string;
   capacidade: string;
+  capacidade_extintora: string;
   numero_serie: string;
   selo_inmetro: string;
   numero_patrimonio: string;
@@ -67,6 +70,8 @@ export function EquipamentoEditorPage({
   const [subtipoOutro, setSubtipoOutro] = useState("");
   const [capacidadeSel, setCapacidadeSel] = useState("");
   const [capacidadeOutro, setCapacidadeOutro] = useState("");
+  const [capacidadeExtintoraSel, setCapacidadeExtintoraSel] = useState("");
+  const [capacidadeExtintoraOutro, setCapacidadeExtintoraOutro] = useState("");
   const [numeroSerie, setNumeroSerie] = useState("");
   const [seloInmetro, setSeloInmetro] = useState("");
   const [numeroPatrimonio, setNumeroPatrimonio] = useState("");
@@ -90,6 +95,34 @@ export function EquipamentoEditorPage({
   );
   const regraAtual = listaRegras.find((r) => r.tipo === tipo);
   const opcoes = opcoesParaTipo(tipo);
+  const specSubtipo =
+    subtipoSel && subtipoSel !== OPCAO_OUTRO
+      ? especificacaoDoSubtipo(tipo, subtipoSel)
+      : null;
+  const subtipoCustom = subtipoSel === OPCAO_OUTRO;
+  const mostrarCapacidade = Boolean(
+    specSubtipo?.usaCapacidade ||
+      opcoes.sempreUsaCapacidade ||
+      (subtipoCustom &&
+        (tipo === "extintor" ||
+          tipo === "mangueira" ||
+          tipo === "hidrante" ||
+          tipo === "iluminacao" ||
+          tipo === "sprinkler" ||
+          tipo === "porta_corta_fogo" ||
+          tipo === "spda")),
+  );
+  const labelCapacidade =
+    specSubtipo?.labelCapacidade ?? opcoes.labelCapacidadePadrao;
+  const listaCapacidades = specSubtipo?.capacidades ?? [];
+  const mostrarCapacidadeExtintora = Boolean(opcoes.usaCapacidadeExtintora);
+  const listaCapExtintora = specSubtipo
+    ? capacidadesExtintorasPara(
+        tipo,
+        specSubtipo.nome,
+        capacidadeSel === OPCAO_OUTRO ? "" : capacidadeSel,
+      )
+    : [];
 
   useEffect(() => {
     void fetch("/api/v1/fire-equipments/regras")
@@ -122,10 +155,11 @@ export function EquipamentoEditorPage({
 
         const opc = opcoesParaTipo(eq.tipo);
         const sub = eq.subtipo ?? "";
+        const spec = sub ? opc.subtipos.find((s) => s.nome === sub) : undefined;
         if (!sub) {
           setSubtipoSel("");
           setSubtipoOutro("");
-        } else if (opc.subtipos.includes(sub)) {
+        } else if (spec) {
           setSubtipoSel(sub);
           setSubtipoOutro("");
         } else {
@@ -137,12 +171,27 @@ export function EquipamentoEditorPage({
         if (!cap) {
           setCapacidadeSel("");
           setCapacidadeOutro("");
-        } else if (opc.capacidades.includes(cap)) {
+        } else if (spec?.capacidades.includes(cap)) {
           setCapacidadeSel(cap);
           setCapacidadeOutro("");
         } else {
           setCapacidadeSel(OPCAO_OUTRO);
           setCapacidadeOutro(cap);
+        }
+
+        const capExt = eq.capacidade_extintora ?? "";
+        const opcsExt = spec
+          ? capacidadesExtintorasPara(eq.tipo, spec.nome, cap)
+          : [];
+        if (!capExt) {
+          setCapacidadeExtintoraSel("");
+          setCapacidadeExtintoraOutro("");
+        } else if (opcsExt.includes(capExt)) {
+          setCapacidadeExtintoraSel(capExt);
+          setCapacidadeExtintoraOutro("");
+        } else {
+          setCapacidadeExtintoraSel(OPCAO_OUTRO);
+          setCapacidadeExtintoraOutro(capExt);
         }
 
         setNumeroSerie(eq.numero_serie ?? "");
@@ -176,7 +225,12 @@ export function EquipamentoEditorPage({
     setSubtipoOutro("");
     setCapacidadeSel("");
     setCapacidadeOutro("");
+    setCapacidadeExtintoraSel("");
+    setCapacidadeExtintoraOutro("");
     const opc = opcoesParaTipo(novoTipo);
+    if (!opc.usaSeloInmetro) {
+      setSeloInmetro("");
+    }
     const r = listaRegras.find((x) => x.tipo === novoTipo);
     if (r) setAntecedenciaDias(String(r.antecedencia_dias));
     if (!opc.datas.inspecao) {
@@ -199,20 +253,68 @@ export function EquipamentoEditorPage({
     }
   }
 
+  function aoTrocarSubtipo(novoSub: string) {
+    setSubtipoSel(novoSub);
+    setSubtipoOutro("");
+    setCapacidadeSel("");
+    setCapacidadeOutro("");
+    setCapacidadeExtintoraSel("");
+    setCapacidadeExtintoraOutro("");
+  }
+
+  function aoTrocarCapacidade(novaCap: string) {
+    setCapacidadeSel(novaCap);
+    setCapacidadeOutro("");
+    if (mostrarCapacidadeExtintora) {
+      if (novaCap && novaCap !== OPCAO_OUTRO && specSubtipo) {
+        const opcsExt = capacidadesExtintorasPara(tipo, specSubtipo.nome, novaCap);
+        if (opcsExt.length === 1 && opcsExt[0]) {
+          setCapacidadeExtintoraSel(opcsExt[0]);
+          setCapacidadeExtintoraOutro("");
+        } else if (
+          capacidadeExtintoraSel &&
+          capacidadeExtintoraSel !== OPCAO_OUTRO &&
+          !opcsExt.includes(capacidadeExtintoraSel)
+        ) {
+          setCapacidadeExtintoraSel("");
+        }
+      } else {
+        setCapacidadeExtintoraSel("");
+        setCapacidadeExtintoraOutro("");
+      }
+    }
+  }
+
   function resolverSubtipo(): string {
     if (opcoes.subtipos.length === 0) return subtipoOutro.trim();
     return subtipoSel === OPCAO_OUTRO ? subtipoOutro.trim() : subtipoSel.trim();
   }
 
   function resolverCapacidade(): string {
-    if (!opcoes.usaCapacidade) return "";
-    return capacidadeSel === OPCAO_OUTRO ? capacidadeOutro.trim() : capacidadeSel.trim();
+    if (!mostrarCapacidade) return "";
+    if (subtipoCustom || listaCapacidades.length === 0) {
+      return capacidadeOutro.trim();
+    }
+    return capacidadeSel === OPCAO_OUTRO
+      ? capacidadeOutro.trim()
+      : capacidadeSel.trim();
+  }
+
+  function resolverCapacidadeExtintora(): string {
+    if (!mostrarCapacidadeExtintora) return "";
+    if (subtipoCustom || listaCapExtintora.length === 0) {
+      return capacidadeExtintoraOutro.trim();
+    }
+    return capacidadeExtintoraSel === OPCAO_OUTRO
+      ? capacidadeExtintoraOutro.trim()
+      : capacidadeExtintoraSel.trim();
   }
 
   function montarItensDoFormulario(): ItemLote[] {
     const qtd = Math.max(1, Math.min(100, Number(quantidade) || 1));
     const sub = resolverSubtipo();
     const cap = resolverCapacidade();
+    const capExt = resolverCapacidadeExtintora();
     const ant = Number(antecedenciaDias) || 30;
     const tipoNome = regraAtual?.nome ?? tipo;
     const baseId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -234,8 +336,10 @@ export function EquipamentoEditorPage({
         tipoNome,
         subtipo: sub,
         capacidade: cap,
+        capacidade_extintora: capExt,
         numero_serie: serie,
-        selo_inmetro: qtd === 1 ? seloInmetro.trim() : "",
+        selo_inmetro:
+          qtd === 1 && opcoes.usaSeloInmetro ? seloInmetro.trim() : "",
         numero_patrimonio: qtd === 1 ? numeroPatrimonio.trim() : "",
         localizacao: loc,
         antecedencia_dias: ant,
@@ -308,8 +412,11 @@ export function EquipamentoEditorPage({
           tipo: it.tipo,
           subtipo: it.subtipo || null,
           capacidade: it.capacidade || null,
+          capacidade_extintora: it.capacidade_extintora || null,
           numero_serie: it.numero_serie || null,
-          selo_inmetro: it.selo_inmetro || null,
+          selo_inmetro: opcoesParaTipo(it.tipo).usaSeloInmetro
+            ? it.selo_inmetro || null
+            : null,
           numero_patrimonio: it.numero_patrimonio || null,
           localizacao: it.localizacao || null,
           antecedencia_dias: it.antecedencia_dias || 30,
@@ -363,8 +470,9 @@ export function EquipamentoEditorPage({
         tipo,
         subtipo: resolverSubtipo() || null,
         capacidade: resolverCapacidade() || null,
+        capacidade_extintora: resolverCapacidadeExtintora() || null,
         numero_serie: numeroSerie.trim() || null,
-        selo_inmetro: seloInmetro.trim() || null,
+        selo_inmetro: opcoes.usaSeloInmetro ? seloInmetro.trim() || null : null,
         numero_patrimonio: numeroPatrimonio.trim() || null,
         localizacao: localizacao.trim() || null,
         antecedencia_dias: Number(antecedenciaDias) || 30,
@@ -399,6 +507,9 @@ export function EquipamentoEditorPage({
     Boolean(opcoes.datas.inspecao) ||
     Boolean(opcoes.datas.recarga) ||
     Boolean(opcoes.datas.teste);
+  const algumUsaInmetro = itensLote.some(
+    (i) => opcoesParaTipo(i.tipo).usaSeloInmetro,
+  );
 
   if (carregando) {
     return (
@@ -483,10 +594,14 @@ export function EquipamentoEditorPage({
           ) : null}
         </div>
 
-        {/* Linha 1: Tipo | Subtipo/Agente | Capacidade (quando aplicável) */}
+        {/* Linha 1: Tipo | Subtipo/Agente | Carga/Especificação | Capacidade Extintora */}
         <div
           className={`grid gap-3 ${
-            opcoes.usaCapacidade ? "sm:grid-cols-3" : "sm:grid-cols-2"
+            mostrarCapacidade && mostrarCapacidadeExtintora
+              ? "sm:grid-cols-2 lg:grid-cols-4"
+              : mostrarCapacidade
+                ? "sm:grid-cols-3"
+                : "sm:grid-cols-2"
           }`}
         >
           <div className="space-y-1.5">
@@ -507,20 +622,20 @@ export function EquipamentoEditorPage({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="eq-subtipo">Subtipo / Agente</Label>
+            <Label htmlFor="eq-subtipo">{opcoes.labelSubtipo}</Label>
             {opcoes.subtipos.length > 0 ? (
               <div className="space-y-1.5">
                 <select
                   id="eq-subtipo"
                   value={subtipoSel}
                   disabled={salvando}
-                  onChange={(e) => setSubtipoSel(e.target.value)}
+                  onChange={(e) => aoTrocarSubtipo(e.target.value)}
                   className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                 >
                   <option value="">Selecione...</option>
                   {opcoes.subtipos.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
+                    <option key={s.nome} value={s.nome}>
+                      {s.nome}
                     </option>
                   ))}
                   <option value={OPCAO_OUTRO}>Outro (digitar)</option>
@@ -545,40 +660,135 @@ export function EquipamentoEditorPage({
             )}
           </div>
 
-          {opcoes.usaCapacidade ? (
+          {mostrarCapacidade ? (
             <div className="space-y-1.5">
-              <Label htmlFor="eq-cap">{opcoes.labelCapacidade}</Label>
-              <div className="space-y-1.5">
+              <Label htmlFor="eq-cap">{labelCapacidade}</Label>
+              {!subtipoSel && opcoes.subtipos.length > 0 ? (
                 <select
                   id="eq-cap"
-                  value={capacidadeSel}
-                  disabled={salvando}
-                  onChange={(e) => setCapacidadeSel(e.target.value)}
-                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  disabled
+                  value=""
+                  className="h-10 w-full rounded-md border border-input bg-muted/50 px-3 text-sm text-muted-foreground"
                 >
-                  <option value="">Selecione...</option>
-                  {opcoes.capacidades.map((cap) => (
-                    <option key={cap} value={cap}>
-                      {cap}
-                    </option>
-                  ))}
-                  <option value={OPCAO_OUTRO}>Outro (digitar)</option>
+                  <option value="">Selecione o subtipo primeiro...</option>
                 </select>
-                {capacidadeSel === OPCAO_OUTRO ? (
-                  <Input
-                    value={capacidadeOutro}
+              ) : listaCapacidades.length > 0 ? (
+                <div className="space-y-1.5">
+                  <select
+                    id="eq-cap"
+                    value={capacidadeSel}
                     disabled={salvando}
-                    onChange={(e) => setCapacidadeOutro(e.target.value)}
-                    placeholder="Ex.: 10kg / 40m"
-                  />
-                ) : null}
-              </div>
+                    onChange={(e) => aoTrocarCapacidade(e.target.value)}
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    <option value="">Selecione...</option>
+                    {listaCapacidades.map((cap) => (
+                      <option key={cap} value={cap}>
+                        {cap}
+                      </option>
+                    ))}
+                    <option value={OPCAO_OUTRO}>Outro (digitar)</option>
+                  </select>
+                  {capacidadeSel === OPCAO_OUTRO ? (
+                    <Input
+                      value={capacidadeOutro}
+                      disabled={salvando}
+                      onChange={(e) => setCapacidadeOutro(e.target.value)}
+                      placeholder="Ex.: 10 kg / 40 m"
+                    />
+                  ) : null}
+                </div>
+              ) : (
+                <Input
+                  id="eq-cap"
+                  value={capacidadeOutro}
+                  disabled={salvando}
+                  onChange={(e) => setCapacidadeOutro(e.target.value)}
+                  placeholder="Informe a especificação"
+                />
+              )}
+            </div>
+          ) : null}
+
+          {mostrarCapacidadeExtintora ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="eq-cap-ext">Capacidade Extintora (ABNT)</Label>
+              {!subtipoSel ? (
+                <select
+                  id="eq-cap-ext"
+                  disabled
+                  value=""
+                  className="h-10 w-full rounded-md border border-input bg-muted/50 px-3 text-sm text-muted-foreground"
+                >
+                  <option value="">Selecione o agente primeiro...</option>
+                </select>
+              ) : subtipoCustom ? (
+                <Input
+                  id="eq-cap-ext"
+                  value={capacidadeExtintoraOutro}
+                  disabled={salvando}
+                  onChange={(e) => setCapacidadeExtintoraOutro(e.target.value)}
+                  placeholder="Ex.: 2-A:20-B:C"
+                />
+              ) : specSubtipo && !capacidadeSel ? (
+                <select
+                  id="eq-cap-ext"
+                  disabled
+                  value=""
+                  className="h-10 w-full rounded-md border border-input bg-muted/50 px-3 text-sm text-muted-foreground"
+                >
+                  <option value="">Selecione a carga primeiro...</option>
+                </select>
+              ) : listaCapExtintora.length > 0 ? (
+                <div className="space-y-1.5">
+                  <select
+                    id="eq-cap-ext"
+                    value={capacidadeExtintoraSel}
+                    disabled={salvando}
+                    onChange={(e) => {
+                      setCapacidadeExtintoraSel(e.target.value);
+                      if (e.target.value !== OPCAO_OUTRO) {
+                        setCapacidadeExtintoraOutro("");
+                      }
+                    }}
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    <option value="">Selecione...</option>
+                    {listaCapExtintora.map((ce) => (
+                      <option key={ce} value={ce}>
+                        {ce}
+                      </option>
+                    ))}
+                    <option value={OPCAO_OUTRO}>Outro (digitar)</option>
+                  </select>
+                  {capacidadeExtintoraSel === OPCAO_OUTRO ? (
+                    <Input
+                      value={capacidadeExtintoraOutro}
+                      disabled={salvando}
+                      onChange={(e) => setCapacidadeExtintoraOutro(e.target.value)}
+                      placeholder="Ex.: 2-A:20-B:C"
+                    />
+                  ) : null}
+                </div>
+              ) : (
+                <Input
+                  id="eq-cap-ext"
+                  value={capacidadeExtintoraOutro}
+                  disabled={salvando}
+                  onChange={(e) => setCapacidadeExtintoraOutro(e.target.value)}
+                  placeholder="Ex.: 2-A:20-B:C"
+                />
+              )}
             </div>
           ) : null}
         </div>
 
         {/* Linha 2: Identificadores */}
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div
+          className={`grid gap-3 ${
+            opcoes.usaSeloInmetro ? "sm:grid-cols-3" : "sm:grid-cols-2"
+          }`}
+        >
           <div className="space-y-1.5">
             <Label htmlFor="eq-serie">Nº de Série</Label>
             <Input
@@ -588,15 +798,17 @@ export function EquipamentoEditorPage({
               onChange={(e) => setNumeroSerie(e.target.value)}
             />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="eq-selo">Selo INMETRO</Label>
-            <Input
-              id="eq-selo"
-              value={seloInmetro}
-              disabled={salvando}
-              onChange={(e) => setSeloInmetro(e.target.value)}
-            />
-          </div>
+          {opcoes.usaSeloInmetro ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="eq-selo">Selo INMETRO</Label>
+              <Input
+                id="eq-selo"
+                value={seloInmetro}
+                disabled={salvando}
+                onChange={(e) => setSeloInmetro(e.target.value)}
+              />
+            </div>
+          ) : null}
           <div className="space-y-1.5">
             <Label htmlFor="eq-patrimonio">Nº Patrimônio</Label>
             <Input
@@ -814,65 +1026,129 @@ export function EquipamentoEditorPage({
                 <table className="w-full border-collapse text-xs">
                   <thead>
                     <tr className="border-b bg-muted/40 text-left text-muted-foreground">
-                      <th className="p-2 font-medium">Tipo / Subtipo</th>
+                      <th className="p-2 font-medium">Tipo / Especificação</th>
                       <th className="p-2 font-medium">Nº de Série</th>
-                      <th className="p-2 font-medium">Selo INMETRO</th>
+                      {algumUsaInmetro ? (
+                        <th className="p-2 font-medium">Selo INMETRO</th>
+                      ) : null}
                       <th className="p-2 font-medium">Nº Patrimônio</th>
                       <th className="p-2 font-medium">Localização</th>
                       <th className="p-2 text-right font-medium">Ações</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {itensLote.map((item) => (
-                      <tr key={item.localId} className="border-b last:border-b-0">
-                        <td className="p-2 align-middle">
-                          <div className="font-medium">{item.tipoNome}</div>
-                          <div className="text-muted-foreground">
-                            {[item.subtipo, item.capacidade].filter(Boolean).join(" · ") || "—"}
-                          </div>
-                        </td>
-                        <td className="p-1.5">
-                          <Input
-                            value={item.numero_serie}
-                            onChange={(e) =>
-                              atualizarLinha(item.localId, { numero_serie: e.target.value })
-                            }
-                            className="h-8 text-xs"
-                          />
-                        </td>
-                        <td className="p-1.5">
-                          <Input
-                            value={item.selo_inmetro}
-                            onChange={(e) =>
-                              atualizarLinha(item.localId, { selo_inmetro: e.target.value })
-                            }
-                            className="h-8 text-xs"
-                          />
-                        </td>
-                        <td className="p-1.5">
-                          <Input
-                            value={item.numero_patrimonio}
-                            onChange={(e) =>
-                              atualizarLinha(item.localId, { numero_patrimonio: e.target.value })
-                            }
-                            className="h-8 text-xs"
-                          />
-                        </td>
-                        <td className="p-1.5">
-                          <Input
-                            value={item.localizacao}
-                            onChange={(e) =>
-                              atualizarLinha(item.localId, { localizacao: e.target.value })
-                            }
-                            className="h-8 text-xs"
-                          />
-                        </td>
-                        <td className="p-1.5 text-right whitespace-nowrap">
+                    {itensLote.map((item) => {
+                      const usaInmetro = opcoesParaTipo(item.tipo).usaSeloInmetro;
+                      return (
+                        <tr key={item.localId} className="border-b last:border-b-0">
+                          <td className="p-2 align-middle">
+                            <div className="font-medium">{item.tipoNome}</div>
+                            <div className="text-muted-foreground">
+                              {[
+                                item.subtipo,
+                                item.capacidade,
+                                item.capacidade_extintora,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ") || "—"}
+                            </div>
+                          </td>
+                          <td className="p-1.5">
+                            <Input
+                              value={item.numero_serie}
+                              onChange={(e) =>
+                                atualizarLinha(item.localId, { numero_serie: e.target.value })
+                              }
+                              className="h-8 text-xs"
+                            />
+                          </td>
+                          {algumUsaInmetro ? (
+                            <td className="p-1.5">
+                              {usaInmetro ? (
+                                <Input
+                                  value={item.selo_inmetro}
+                                  onChange={(e) =>
+                                    atualizarLinha(item.localId, { selo_inmetro: e.target.value })
+                                  }
+                                  className="h-8 text-xs"
+                                />
+                              ) : (
+                                <span className="px-2 text-muted-foreground">—</span>
+                              )}
+                            </td>
+                          ) : null}
+                          <td className="p-1.5">
+                            <Input
+                              value={item.numero_patrimonio}
+                              onChange={(e) =>
+                                atualizarLinha(item.localId, {
+                                  numero_patrimonio: e.target.value,
+                                })
+                              }
+                              className="h-8 text-xs"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <Input
+                              value={item.localizacao}
+                              onChange={(e) =>
+                                atualizarLinha(item.localId, { localizacao: e.target.value })
+                              }
+                              className="h-8 text-xs"
+                            />
+                          </td>
+                          <td className="p-1.5 text-right whitespace-nowrap">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              title="Duplicar linha"
+                              onClick={() => duplicarLinha(item)}
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="text-destructive"
+                              title="Remover linha"
+                              onClick={() => removerLinha(item.localId)}
+                            >
+                              <Trash className="h-3.5 w-3.5" />
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile: cards empilhados */}
+              <div className="space-y-3 md:hidden">
+                {itensLote.map((item) => {
+                  const usaInmetro = opcoesParaTipo(item.tipo).usaSeloInmetro;
+                  return (
+                    <div key={item.localId} className="space-y-2 rounded-md border p-3 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-semibold">{item.tipoNome}</p>
+                          <p className="text-muted-foreground">
+                            {[
+                              item.subtipo,
+                              item.capacidade,
+                              item.capacidade_extintora,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || "—"}
+                          </p>
+                        </div>
+                        <div className="flex gap-1">
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
-                            title="Duplicar linha"
                             onClick={() => duplicarLinha(item)}
                           >
                             <Copy className="h-3.5 w-3.5" />
@@ -882,85 +1158,51 @@ export function EquipamentoEditorPage({
                             size="sm"
                             variant="ghost"
                             className="text-destructive"
-                            title="Remover linha"
                             onClick={() => removerLinha(item.localId)}
                           >
                             <Trash className="h-3.5 w-3.5" />
                           </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Mobile: cards empilhados */}
-              <div className="space-y-3 md:hidden">
-                {itensLote.map((item) => (
-                  <div key={item.localId} className="space-y-2 rounded-md border p-3 text-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-semibold">{item.tipoNome}</p>
-                        <p className="text-muted-foreground">
-                          {[item.subtipo, item.capacidade].filter(Boolean).join(" · ") || "—"}
-                        </p>
+                        </div>
                       </div>
-                      <div className="flex gap-1">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => duplicarLinha(item)}
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="text-destructive"
-                          onClick={() => removerLinha(item.localId)}
-                        >
-                          <Trash className="h-3.5 w-3.5" />
-                        </Button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Input
+                          value={item.numero_serie}
+                          placeholder="Nº de Série"
+                          onChange={(e) =>
+                            atualizarLinha(item.localId, { numero_serie: e.target.value })
+                          }
+                          className="h-8 text-xs"
+                        />
+                        {usaInmetro ? (
+                          <Input
+                            value={item.selo_inmetro}
+                            placeholder="Selo INMETRO"
+                            onChange={(e) =>
+                              atualizarLinha(item.localId, { selo_inmetro: e.target.value })
+                            }
+                            className="h-8 text-xs"
+                          />
+                        ) : null}
+                        <Input
+                          value={item.numero_patrimonio}
+                          placeholder="Nº Patrimônio"
+                          onChange={(e) =>
+                            atualizarLinha(item.localId, { numero_patrimonio: e.target.value })
+                          }
+                          className="h-8 text-xs"
+                        />
+                        <Input
+                          value={item.localizacao}
+                          placeholder="Localização"
+                          onChange={(e) =>
+                            atualizarLinha(item.localId, { localizacao: e.target.value })
+                          }
+                          className={`h-8 text-xs ${usaInmetro ? "" : "col-span-2"}`}
+                        />
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <Input
-                        value={item.numero_serie}
-                        placeholder="Nº de Série"
-                        onChange={(e) =>
-                          atualizarLinha(item.localId, { numero_serie: e.target.value })
-                        }
-                        className="h-8 text-xs"
-                      />
-                      <Input
-                        value={item.selo_inmetro}
-                        placeholder="Selo INMETRO"
-                        onChange={(e) =>
-                          atualizarLinha(item.localId, { selo_inmetro: e.target.value })
-                        }
-                        className="h-8 text-xs"
-                      />
-                      <Input
-                        value={item.numero_patrimonio}
-                        placeholder="Nº Patrimônio"
-                        onChange={(e) =>
-                          atualizarLinha(item.localId, { numero_patrimonio: e.target.value })
-                        }
-                        className="h-8 text-xs"
-                      />
-                      <Input
-                        value={item.localizacao}
-                        placeholder="Localização"
-                        onChange={(e) =>
-                          atualizarLinha(item.localId, { localizacao: e.target.value })
-                        }
-                        className="h-8 text-xs"
-                      />
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </>
           )}

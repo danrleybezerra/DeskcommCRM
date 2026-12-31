@@ -8,6 +8,7 @@ import {
   REGRAS_ABNT_PADRAO,
   adicionarMeses,
   calcularStatusEquipamento,
+  nomeParaTipo,
   regraPadraoParaTipo,
 } from "./abnt-defaults";
 import {
@@ -130,7 +131,7 @@ export async function listEquipmentsHandler(
   if (opts.search?.trim()) {
     const s = `%${opts.search.trim()}%`;
     q = q.or(
-      `subtipo.ilike.${s},numero_serie.ilike.${s},selo_inmetro.ilike.${s},numero_patrimonio.ilike.${s},localizacao.ilike.${s},norma_abnt.ilike.${s}`,
+      `subtipo.ilike.${s},numero_serie.ilike.${s},selo_inmetro.ilike.${s},numero_patrimonio.ilike.${s},localizacao.ilike.${s},norma_abnt.ilike.${s},capacidade.ilike.${s},capacidade_extintora.ilike.${s}`,
     );
   }
 
@@ -220,6 +221,7 @@ export async function createEquipmentsHandler(
         numero_patrimonio: qtd === 1 ? body.numero_patrimonio || null : null,
         localizacao: sufixo || null,
         capacidade: body.capacidade || null,
+        capacidade_extintora: body.capacidade_extintora || null,
         fabricante: body.fabricante || null,
         ano_fabricacao: body.ano_fabricacao ?? null,
         status: body.status,
@@ -586,7 +588,13 @@ export async function generateOpportunitiesHandler(
     }
 
     const linhas = g.itens.map(({ eq, calc }) => {
-      const label = [eq.tipo, eq.subtipo, eq.localizacao ? `(${eq.localizacao})` : null]
+      const label = [
+        nomeParaTipo(eq.tipo as string),
+        eq.subtipo,
+        eq.capacidade,
+        eq.capacidade_extintora,
+        eq.localizacao ? `(${eq.localizacao})` : null,
+      ]
         .filter(Boolean)
         .join(" ");
       return `• ${label}: ${calc.servicos_pendentes.join(", ")}`;

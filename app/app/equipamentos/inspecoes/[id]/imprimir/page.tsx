@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
+import { nomeParaTipo } from "@/lib/fire-equipments/abnt-defaults";
 import { getInspectionForPrintOrPublic } from "@/lib/fire-equipments/handler";
 import { BotaoImprimir } from "./_botao-imprimir";
 
@@ -115,11 +116,18 @@ export default async function ImprimirInspecaoA4Page({
           <div className="space-y-1">
             <h2 className="font-bold uppercase text-neutral-700">Equipamento</h2>
             <p>
-              <strong className="uppercase">{String(eq?.tipo || "")}</strong>{" "}
+              <strong>{nomeParaTipo(String(eq?.tipo || ""))}</strong>{" "}
               {eq?.subtipo ? `— ${String(eq.subtipo)}` : ""}
             </p>
+            {eq?.capacidade ? <p>Especificação / Carga: {String(eq.capacidade)}</p> : null}
+            {eq?.capacidade_extintora ? (
+              <p>Capacidade Extintora: {String(eq.capacidade_extintora)}</p>
+            ) : null}
             {eq?.localizacao ? <p>Localização: {String(eq.localizacao)}</p> : null}
             {eq?.numero_serie ? <p>Nº Série: {String(eq.numero_serie)}</p> : null}
+            {eq?.numero_patrimonio ? (
+              <p>Nº Patrimônio: {String(eq.numero_patrimonio)}</p>
+            ) : null}
             {eq?.selo_inmetro ? <p>Selo INMETRO: {String(eq.selo_inmetro)}</p> : null}
             <p>
               Serviço: <strong className="uppercase">{ins.tipo_servico}</strong> · Resultado:{" "}

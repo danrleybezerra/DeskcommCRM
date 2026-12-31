@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   REGRAS_ABNT_PADRAO,
+  nomeParaTipo,
   type ChecklistItemTemplate,
 } from "@/lib/fire-equipments/abnt-defaults";
 import type { EquipamentoItem, RegraAbnt } from "./EquipamentoFormDialog";
@@ -179,7 +180,7 @@ export function InspecaoDialog({
           <DialogTitle>
             {inspecaoSalva
               ? "Inspeção registrada"
-              : `Inspeção / Manutenção — ${equipamento.tipo.toUpperCase()}`}
+              : `Inspeção / Manutenção — ${nomeParaTipo(equipamento.tipo)}`}
           </DialogTitle>
         </DialogHeader>
 

@@ -2,6 +2,7 @@
 
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle } from "@/lib/ui/icons";
+import { nomeParaTipo } from "@/lib/fire-equipments/abnt-defaults";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -31,8 +32,11 @@ interface PublicPayload {
       tipo?: string;
       subtipo?: string | null;
       norma_abnt?: string | null;
+      capacidade?: string | null;
+      capacidade_extintora?: string | null;
       localizacao?: string | null;
       numero_serie?: string | null;
+      numero_patrimonio?: string | null;
       companies?: { trade_name?: string | null; legal_name?: string | null } | null;
       contacts?: { display_name?: string | null; name?: string | null } | null;
     } | null;
@@ -196,10 +200,27 @@ export default function AssinarInspecaoPublicaPage({
           <strong>Cliente:</strong> {cliente}
         </p>
         <p>
-          <strong>Equipamento:</strong> <span className="uppercase">{eq?.tipo}</span>{" "}
+          <strong>Equipamento:</strong> {nomeParaTipo(eq?.tipo || "")}{" "}
           {eq?.subtipo ? `— ${eq.subtipo}` : ""}{" "}
+          {eq?.capacidade ? `· ${eq.capacidade}` : ""}{" "}
+          {eq?.capacidade_extintora ? `· Cap. Ext.: ${eq.capacidade_extintora}` : ""}{" "}
           {eq?.localizacao ? `(${eq.localizacao})` : ""}
         </p>
+        {eq?.numero_patrimonio || eq?.numero_serie ? (
+          <p>
+            {eq?.numero_patrimonio ? (
+              <span>
+                <strong>Patrimônio:</strong> {eq.numero_patrimonio}
+              </span>
+            ) : null}
+            {eq?.numero_patrimonio && eq?.numero_serie ? " · " : null}
+            {eq?.numero_serie ? (
+              <span>
+                <strong>Série:</strong> {eq.numero_serie}
+              </span>
+            ) : null}
+          </p>
+        ) : null}
         <p>
           <strong>Serviço:</strong> <span className="uppercase">{ins.tipo_servico}</span> ·{" "}
           <strong>Resultado:</strong> <span className="uppercase">{ins.resultado}</span>
