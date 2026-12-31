@@ -38,6 +38,13 @@ import {
   type EmpresaSelecionada,
 } from "@/components/crm-b2b/SeletorDeEmpresas";
 import {
+  DadosEmpresaNoContato,
+  EMPRESA_FORM_VAZIA,
+  SYNC_PADRAO,
+  type DadosEmpresaForm,
+  type SyncEmpresaParaContato,
+} from "@/components/crm-b2b/DadosEmpresaNoContato";
+import {
   CAMPOS_DO_ENDERECO,
   ENDERECO_VAZIO,
   type EnderecoDoContato,
@@ -141,6 +148,10 @@ export function NewContactDialog({
    */
   const [endereco, setEndereco] = useState<EnderecoDoContato>(ENDERECO_VAZIO);
   const [empresasSelecionadas, setEmpresasSelecionadas] = useState<EmpresaSelecionada[]>([]);
+  const [tipoCadastro, setTipoCadastro] = useState<"pf" | "pj">("pf");
+  const [empresaForm, setEmpresaForm] = useState<DadosEmpresaForm>(EMPRESA_FORM_VAZIA);
+  const [empresaExistenteId, setEmpresaExistenteId] = useState<string | null>(null);
+  const [syncEmpresa, setSyncEmpresa] = useState<SyncEmpresaParaContato>(SYNC_PADRAO);
 
   // O diálogo segue montado entre aberturas e o campo (com o rascunho) desmonta
   // ao fechar; o pendente do pai não pode sobreviver para o próximo contato.
@@ -157,6 +168,10 @@ export function NewContactDialog({
       // rua do anterior.
       setEndereco(ENDERECO_VAZIO);
       setEmpresasSelecionadas([]);
+      setTipoCadastro("pf");
+      setEmpresaForm(EMPRESA_FORM_VAZIA);
+      setEmpresaExistenteId(null);
+      setSyncEmpresa(SYNC_PADRAO);
     }
   }
 
@@ -184,6 +199,42 @@ export function NewContactDialog({
   // valida tudo de novo — o botão desabilitado é conveniência, não a defesa.
   const documentoInvalido = Boolean(cpfError);
   const tags = useWatch({ control: form.control, name: "tags" }) ?? [];
+
+  function aplicarDadosDaEmpresa(emp: DadosEmpresaForm, flags: SyncEmpresaParaContato) {
+    if (flags.email) form.setValue("email", emp.email, { shouldDirty: true });
+    if (flags.phone) form.setValue("phone_number", emp.phone, { shouldDirty: true });
+    if (flags.endereco) setEndereco({ ...emp.endereco });
+  }
+
+  function handleEmpresaFormChange(proximo: DadosEmpresaForm) {
+    setEmpresaForm(proximo);
+    aplicarDadosDaEmpresa(proximo, syncEmpresa);
+  }
+
+  function handleSyncChange(proximo: SyncEmpresaParaContato) {
+    setSyncEmpresa(proximo);
+    aplicarDadosDaEmpresa(empresaForm, proximo);
+  }
+
+  function handleAplicarTudoDaEmpresa(emp: DadosEmpresaForm) {
+    const tudo: SyncEmpresaParaContato = { email: true, phone: true, endereco: true };
+    setSyncEmpresa(tudo);
+    aplicarDadosDaEmpresa(emp, tudo);
+  }
+
+  function copiarDeEmpresaSelecionada(emp: EmpresaSelecionada) {
+    if (emp.email) form.setValue("email", emp.email, { shouldDirty: true });
+    if (emp.phone) form.setValue("phone_number", emp.phone, { shouldDirty: true });
+    setEndereco({
+      zip_code: emp.zip_code ?? "",
+      street: emp.street ?? "",
+      number: emp.number ?? "",
+      complement: emp.complement ?? "",
+      district: emp.district ?? "",
+      city: emp.city ?? "",
+      state: emp.state ?? "",
+    });
+  }
 
   async function onSubmit(values: FormShape) {
     await salvar(values, false);
@@ -236,13 +287,20 @@ export function NewContactDialog({
     ]);
 
     const payload: Record<string, unknown> = { source: "manual" };
-    if (values.name?.trim()) payload.name = values.name.trim();
+    const nomeInformado = values.name?.trim();
+    const nomeEmpresaFallback =
+      tipoCadastro === "pj"
+        ? empresaForm.trade_name.trim() || empresaForm.legal_name.trim()
+        : "";
+    if (nomeInformado || nomeEmpresaFallback) {
+      payload.name = nomeInformado || nomeEmpresaFallback;
+    }
     if (values.email?.trim()) payload.email = values.email.trim();
     if (values.phone_number?.trim()) payload.phone_number = values.phone_number.trim();
     // O seletor abre a conversa depois do cadastro. Antecipar a abertura
     // aqui deixaria uma segunda conversa no número mais antigo (#6969).
     if (abrir && !leadId && payload.phone_number) payload.abrir_conversa = false;
-    if (values.cpf?.trim()) payload.cpf = values.cpf.trim();
+    if (tipoCadastro === "pf" && values.cpf?.trim()) payload.cpf = values.cpf.trim();
     if (tags.length) payload.tags = tags;
     if (Object.keys(values.custom_fields ?? {}).length) payload.custom_fields = values.custom_fields;
     // Endereço (#3494): só o que foi preenchido entra no corpo — campo vazio
@@ -284,14 +342,47 @@ export function NewContactDialog({
       return;
     }
 
-    const empresasParaVincular = [...empresasSelecionadas];
+    const empresasParaVincular = [...empresasSelecionadas.map((e) => e.id)];
+    if (contato?.id && tipoCadastro === "pj") {
+      let pjCompanyId = empresaExistenteId;
+      const temDadosEmpresa = Boolean(
+        empresaForm.cnpj.trim() ||
+          empresaForm.trade_name.trim() ||
+          empresaForm.legal_name.trim(),
+      );
+      if (!pjCompanyId && temDadosEmpresa) {
+        const companyPayload: Record<string, unknown> = { enrich: false };
+        if (empresaForm.cnpj.trim()) companyPayload.cnpj = empresaForm.cnpj.trim();
+        if (empresaForm.legal_name.trim()) companyPayload.legal_name = empresaForm.legal_name.trim();
+        if (empresaForm.trade_name.trim()) companyPayload.trade_name = empresaForm.trade_name.trim();
+        if (empresaForm.email.trim()) companyPayload.email = empresaForm.email.trim();
+        if (empresaForm.phone.trim()) companyPayload.phone = empresaForm.phone.trim();
+        for (const campo of CAMPOS_DO_ENDERECO) {
+          const val = empresaForm.endereco[campo]?.trim();
+          if (val) companyPayload[campo] = val;
+        }
+        const resEmp = await fetch("/api/v1/companies", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(companyPayload),
+        });
+        if (resEmp.ok) {
+          const jsonEmp = await resEmp.json().catch(() => null);
+          pjCompanyId = (jsonEmp?.data?.id as string | undefined) ?? null;
+        }
+      }
+      if (pjCompanyId && !empresasParaVincular.includes(pjCompanyId)) {
+        empresasParaVincular.unshift(pjCompanyId);
+      }
+    }
+
     if (contato?.id && empresasParaVincular.length > 0) {
       await Promise.allSettled(
-        empresasParaVincular.map((emp) =>
+        empresasParaVincular.map((companyId) =>
           fetch(`/api/v1/contacts/${contato!.id}/companies`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ company_id: emp.id }),
+            body: JSON.stringify({ company_id: companyId }),
           }),
         ),
       );
@@ -302,6 +393,10 @@ export function NewContactDialog({
     setEtiquetaPendente(null);
     setEndereco(ENDERECO_VAZIO);
     setEmpresasSelecionadas([]);
+    setTipoCadastro("pf");
+    setEmpresaForm(EMPRESA_FORM_VAZIA);
+    setEmpresaExistenteId(null);
+    setSyncEmpresa(SYNC_PADRAO);
     onOpenChange(false);
     if (!contato) return;
     onCriado?.(contato);
@@ -353,13 +448,70 @@ export function NewContactDialog({
           }}
           className="space-y-4"
         >
+          <div className="grid grid-cols-2 gap-1 rounded-md border border-border bg-muted/40 p-1">
+            <button
+              type="button"
+              disabled={create.isPending}
+              onClick={() => setTipoCadastro("pf")}
+              className={`rounded-sm px-3 py-1.5 text-sm font-medium transition-colors ${
+                tipoCadastro === "pf"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t("Pessoa Física")}
+            </button>
+            <button
+              type="button"
+              disabled={create.isPending}
+              onClick={() => setTipoCadastro("pj")}
+              className={`rounded-sm px-3 py-1.5 text-sm font-medium transition-colors ${
+                tipoCadastro === "pj"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t("Pessoa Jurídica")}
+            </button>
+          </div>
+          {tipoCadastro === "pj" ? (
+            <DadosEmpresaNoContato
+              valor={empresaForm}
+              onChange={handleEmpresaFormChange}
+              empresaExistenteId={empresaExistenteId}
+              onEmpresaExistenteIdChange={setEmpresaExistenteId}
+              sync={syncEmpresa}
+              onSyncChange={handleSyncChange}
+              onAplicarTudo={handleAplicarTudoDaEmpresa}
+              perfil={perfil}
+              disabled={create.isPending}
+            />
+          ) : null}
           <div className="space-y-2">
-            <Label htmlFor="name">{t("Nome")}</Label>
-            <Input id="name" {...form.register("name")} />
+            <Label htmlFor="name">
+              {tipoCadastro === "pj" ? t("Nome do contato (opcional)") : t("Nome")}
+            </Label>
+            <Input
+              id="name"
+              placeholder={
+                tipoCadastro === "pj"
+                  ? empresaForm.trade_name || empresaForm.legal_name || t("Pessoa de contato")
+                  : undefined
+              }
+              {...form.register("name")}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="email">{t("Email")}</Label>
-            <Input id="email" type="email" {...form.register("email")} />
+            <Input
+              id="email"
+              type="email"
+              {...form.register("email", {
+                onChange: () => {
+                  if (syncEmpresa.email) setSyncEmpresa((s) => ({ ...s, email: false }));
+                },
+              })}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="phone_number">
@@ -368,48 +520,49 @@ export function NewContactDialog({
             <Input
               id="phone_number"
               placeholder={perfil.telefoneExemplo}
-              {...form.register("phone_number")}
-            />
-          </div>
-          <div className="space-y-2">
-            {/* O documento é o do PAÍS da organização — a API já valida por ele
-                (`contactCreateSchemaDoPais`); só a tela escrevia "CPF" em duro. */}
-            <Label htmlFor="cpf">
-              {perfil.documento.rotulo} ({t("opcional")})
-            </Label>
-            {/* Validação no CAMPO, não no rodapé (#3496).
-                O servidor já recusava o documento pelo perfil do país; a tela
-                só avisava depois do clique, com a frase no rodapé do diálogo —
-                longe do campo e indistinguível de "não validou". Aqui a mesma
-                régua roda no blur (`mode: "onTouched"`), e a mensagem nasce
-                embaixo do input. Opcional continua opcional: vazio passa. */}
-            <Input
-              id="cpf"
-              placeholder={perfil.documento.exemplo}
-              aria-invalid={cpfError ? true : undefined}
-              aria-describedby={cpfError ? "cpf-erro" : undefined}
-              {...form.register("cpf", {
-                validate: (valor) => {
-                  const texto = (valor ?? "").trim();
-                  if (texto.length === 0) return true;
-                  return perfil.documento.valida(texto) || perfil.documento.mensagemInvalido;
+              {...form.register("phone_number", {
+                onChange: () => {
+                  if (syncEmpresa.phone) setSyncEmpresa((s) => ({ ...s, phone: false }));
                 },
               })}
             />
-            {cpfError && (
-              <p id="cpf-erro" role="alert" className="text-sm text-error-fg">
-                {cpfError.message}
-              </p>
-            )}
           </div>
+          {tipoCadastro === "pf" ? (
+            <div className="space-y-2">
+              {/* O documento é o do PAÍS da organização — a API já valida por ele
+                  (`contactCreateSchemaDoPais`); só a tela escrevia "CPF" em duro. */}
+              <Label htmlFor="cpf">
+                {perfil.documento.rotulo} ({t("opcional")})
+              </Label>
+              <Input
+                id="cpf"
+                placeholder={perfil.documento.exemplo}
+                aria-invalid={cpfError ? true : undefined}
+                aria-describedby={cpfError ? "cpf-erro" : undefined}
+                {...form.register("cpf", {
+                  validate: (valor) => {
+                    const texto = (valor ?? "").trim();
+                    if (texto.length === 0) return true;
+                    return perfil.documento.valida(texto) || perfil.documento.mensagemInvalido;
+                  },
+                })}
+              />
+              {cpfError && (
+                <p id="cpf-erro" role="alert" className="text-sm text-error-fg">
+                  {cpfError.message}
+                </p>
+              )}
+            </div>
+          ) : null}
           <div className="space-y-2">
             <span className="text-sm font-medium">{t("Endereço")}</span>
             <CamposDeEndereco
               idPrefix="nc"
               valores={endereco}
-              onCampo={(campo, valor) =>
-                setEndereco((atual) => ({ ...atual, [campo]: valor }))
-              }
+              onCampo={(campo, valor) => {
+                if (syncEmpresa.endereco) setSyncEmpresa((s) => ({ ...s, endereco: false }));
+                setEndereco((atual) => ({ ...atual, [campo]: valor }));
+              }}
               consultarCep={perfil.codigo === PAIS_PADRAO}
               perfil={perfil}
               disabled={create.isPending}
@@ -439,6 +592,17 @@ export function NewContactDialog({
             onChange={setEmpresasSelecionadas}
             disabled={create.isPending}
           />
+          {tipoCadastro === "pf" && empresasSelecionadas.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={create.isPending}
+              onClick={() => copiarDeEmpresaSelecionada(empresasSelecionadas[0])}
+            >
+              {t("Usar email, telefone e endereço de")} {empresasSelecionadas[0].nome}
+            </Button>
+          ) : null}
           {campos.length > 0 ? (
             <div className="space-y-3 rounded-md border border-border p-3">
               <h3 className="text-sm font-medium">{t("Campos personalizados")}</h3>

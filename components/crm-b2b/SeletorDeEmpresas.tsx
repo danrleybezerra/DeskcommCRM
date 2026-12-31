@@ -11,6 +11,15 @@ import { useT } from "@/hooks/i18n/useT";
 export interface EmpresaSelecionada {
   id: string;
   nome: string;
+  email?: string | null;
+  phone?: string | null;
+  street?: string | null;
+  number?: string | null;
+  complement?: string | null;
+  district?: string | null;
+  city?: string | null;
+  state?: string | null;
+  zip_code?: string | null;
 }
 
 interface EmpresaApi {
@@ -18,6 +27,15 @@ interface EmpresaApi {
   trade_name?: string | null;
   legal_name?: string | null;
   cnpj?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  street?: string | null;
+  number?: string | null;
+  complement?: string | null;
+  district?: string | null;
+  city?: string | null;
+  state?: string | null;
+  zip_code?: string | null;
 }
 
 export function SeletorDeEmpresas({
@@ -73,7 +91,22 @@ export function SeletorDeEmpresas({
 
   function adicionar(empresa: EmpresaApi) {
     const nome = empresa.trade_name || empresa.legal_name || empresa.id;
-    onChange([...selecionadas, { id: empresa.id, nome }]);
+    onChange([
+      ...selecionadas,
+      {
+        id: empresa.id,
+        nome,
+        email: empresa.email ?? null,
+        phone: empresa.phone ?? null,
+        street: empresa.street ?? null,
+        number: empresa.number ?? null,
+        complement: empresa.complement ?? null,
+        district: empresa.district ?? null,
+        city: empresa.city ?? null,
+        state: empresa.state ?? null,
+        zip_code: empresa.zip_code ?? null,
+      },
+    ]);
     setBusca("");
     setAberto(false);
   }
