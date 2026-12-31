@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
-  EquipamentoFormDialog,
   type EquipamentoItem,
   type RegraAbnt,
 } from "./EquipamentoFormDialog";
@@ -25,9 +24,14 @@ export function EquipamentosVinculadosCard({
 }) {
   const [equipamentos, setEquipamentos] = useState<EquipamentoItem[]>([]);
   const [regras, setRegras] = useState<RegraAbnt[]>([]);
-  const [novoAberto, setNovoAberto] = useState(false);
   const [emInspecao, setEmInspecao] = useState<EquipamentoItem | null>(null);
   const [emHistorico, setEmHistorico] = useState<EquipamentoItem | null>(null);
+
+  const novoHref = companyId
+    ? `/app/equipamentos/novo?company_id=${encodeURIComponent(companyId)}`
+    : contactId
+      ? `/app/equipamentos/novo?contact_id=${encodeURIComponent(contactId)}`
+      : "/app/equipamentos/novo";
 
   const load = useCallback(async () => {
     const qs = new URLSearchParams();
@@ -68,10 +72,12 @@ export function EquipamentosVinculadosCard({
             </Button>
           </Link>
           {podeEditar ? (
-            <Button size="sm" onClick={() => setNovoAberto(true)}>
-              <Plus className="mr-1 h-3.5 w-3.5" />
-              Adicionar
-            </Button>
+            <Link href={novoHref}>
+              <Button size="sm">
+                <Plus className="mr-1 h-3.5 w-3.5" />
+                Adicionar
+              </Button>
+            </Link>
           ) : null}
         </div>
       </div>
@@ -120,9 +126,16 @@ export function EquipamentosVinculadosCard({
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {podeEditar ? (
-                  <Button size="sm" variant="outline" onClick={() => setEmInspecao(eq)}>
-                    Inspecionar
-                  </Button>
+                  <>
+                    <Link href={`/app/equipamentos/${eq.id}/editar`}>
+                      <Button size="sm" variant="ghost">
+                        Editar
+                      </Button>
+                    </Link>
+                    <Button size="sm" variant="outline" onClick={() => setEmInspecao(eq)}>
+                      Inspecionar
+                    </Button>
+                  </>
                 ) : null}
                 <Button size="sm" variant="ghost" onClick={() => setEmHistorico(eq)}>
                   Histórico
@@ -132,15 +145,6 @@ export function EquipamentosVinculadosCard({
           ))}
         </ul>
       )}
-
-      <EquipamentoFormDialog
-        open={novoAberto}
-        onOpenChange={setNovoAberto}
-        regras={regras}
-        fixedCompanyId={companyId}
-        fixedContactId={contactId}
-        onSalvo={() => void load()}
-      />
 
       <InspecaoDialog
         open={Boolean(emInspecao)}

@@ -23,6 +23,7 @@ export interface EquipamentoItem {
   norma_abnt?: string | null;
   numero_serie?: string | null;
   selo_inmetro?: string | null;
+  numero_patrimonio?: string | null;
   localizacao?: string | null;
   capacidade?: string | null;
   fabricante?: string | null;

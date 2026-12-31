@@ -11,6 +11,7 @@ import {
   regraPadraoParaTipo,
 } from "./abnt-defaults";
 import {
+  equipmentBatchCreateSchema,
   equipmentCreateSchema,
   equipmentPatchSchema,
   inspectionCreateSchema,
@@ -129,7 +130,7 @@ export async function listEquipmentsHandler(
   if (opts.search?.trim()) {
     const s = `%${opts.search.trim()}%`;
     q = q.or(
-      `subtipo.ilike.${s},numero_serie.ilike.${s},selo_inmetro.ilike.${s},localizacao.ilike.${s},norma_abnt.ilike.${s}`,
+      `subtipo.ilike.${s},numero_serie.ilike.${s},selo_inmetro.ilike.${s},numero_patrimonio.ilike.${s},localizacao.ilike.${s},norma_abnt.ilike.${s}`,
     );
   }
 
@@ -165,56 +166,76 @@ export async function createEquipmentsHandler(
   actorUserId: string | null,
   raw: unknown,
 ) {
-  const body = equipmentCreateSchema.parse(raw);
+  const isBatch =
+    typeof raw === "object" && raw !== null && Array.isArray((raw as { items?: unknown }).items);
+  const items = isBatch
+    ? equipmentBatchCreateSchema.parse(raw).items
+    : [equipmentCreateSchema.parse(raw)];
+
   const rules = await ensureOrgRulesHandler(supabase, ctx.organization_id);
-  const regraOrg = rules.find((r) => r.tipo === body.tipo);
-  const regraPadrao = regraPadraoParaTipo(body.tipo);
 
-  const inspecaoMeses = regraOrg?.inspecao_meses ?? regraPadrao.inspecao_meses;
-  const recargaMeses = regraOrg?.recarga_meses ?? regraPadrao.recarga_meses;
-  const testeMeses = regraOrg?.teste_hidrostatico_meses ?? regraPadrao.teste_hidrostatico_meses;
+  const rows: Array<Record<string, unknown>> = [];
+  for (const body of items) {
+    const regraOrg = rules.find((r) => r.tipo === body.tipo);
+    const regraPadrao = regraPadraoParaTipo(body.tipo);
 
-  const proximaInspecao =
-    body.proxima_inspecao_em ??
-    (body.ultima_inspecao_em ? adicionarMeses(body.ultima_inspecao_em, inspecaoMeses) : null);
-  const proximaRecarga =
-    body.proxima_recarga_em ??
-    (body.ultima_recarga_em ? adicionarMeses(body.ultima_recarga_em, recargaMeses) : null);
-  const proximoTeste =
-    body.proximo_teste_hidrostatico_em ??
-    (body.ultimo_teste_hidrostatico_em
-      ? adicionarMeses(body.ultimo_teste_hidrostatico_em, testeMeses)
-      : null);
+    const inspecaoMeses = regraOrg?.inspecao_meses ?? regraPadrao.inspecao_meses;
+    const recargaMeses = regraOrg?.recarga_meses ?? regraPadrao.recarga_meses;
+    const testeMeses = regraOrg?.teste_hidrostatico_meses ?? regraPadrao.teste_hidrostatico_meses;
 
-  const qtd = body.quantidade ?? 1;
-  const rows = Array.from({ length: qtd }, (_, idx) => {
-    const sufixo = qtd > 1 && body.localizacao ? `${body.localizacao} #${idx + 1}` : body.localizacao;
-    return {
-      organization_id: ctx.organization_id,
-      company_id: body.company_id || null,
-      contact_id: body.contact_id || null,
-      rule_id: (regraOrg?.id as string | undefined) ?? null,
-      tipo: body.tipo,
-      subtipo: body.subtipo || null,
-      norma_abnt: body.norma_abnt || (regraOrg?.norma_abnt as string | undefined) || regraPadrao.norma_abnt,
-      numero_serie: qtd === 1 ? body.numero_serie || null : body.numero_serie ? `${body.numero_serie}-${idx + 1}` : null,
-      selo_inmetro: qtd === 1 ? body.selo_inmetro || null : null,
-      localizacao: sufixo || null,
-      capacidade: body.capacidade || null,
-      fabricante: body.fabricante || null,
-      ano_fabricacao: body.ano_fabricacao ?? null,
-      status: body.status,
-      observacoes: body.observacoes || null,
-      ultima_inspecao_em: body.ultima_inspecao_em || null,
-      proxima_inspecao_em: proximaInspecao,
-      ultima_recarga_em: body.ultima_recarga_em || null,
-      proxima_recarga_em: proximaRecarga,
-      ultimo_teste_hidrostatico_em: body.ultimo_teste_hidrostatico_em || null,
-      proximo_teste_hidrostatico_em: proximoTeste,
-      antecedencia_dias: body.antecedencia_dias ?? (regraOrg?.antecedencia_dias as number | undefined) ?? 30,
-      created_by: actorUserId,
-    };
-  });
+    const proximaInspecao =
+      body.proxima_inspecao_em ??
+      (body.ultima_inspecao_em ? adicionarMeses(body.ultima_inspecao_em, inspecaoMeses) : null);
+    const proximaRecarga =
+      body.proxima_recarga_em ??
+      (body.ultima_recarga_em ? adicionarMeses(body.ultima_recarga_em, recargaMeses) : null);
+    const proximoTeste =
+      body.proximo_teste_hidrostatico_em ??
+      (body.ultimo_teste_hidrostatico_em
+        ? adicionarMeses(body.ultimo_teste_hidrostatico_em, testeMeses)
+        : null);
+
+    const qtd = body.quantidade ?? 1;
+    for (let idx = 0; idx < qtd; idx += 1) {
+      const sufixo =
+        qtd > 1 && body.localizacao ? `${body.localizacao} #${idx + 1}` : body.localizacao;
+      rows.push({
+        organization_id: ctx.organization_id,
+        company_id: body.company_id || null,
+        contact_id: body.contact_id || null,
+        rule_id: (regraOrg?.id as string | undefined) ?? null,
+        tipo: body.tipo,
+        subtipo: body.subtipo || null,
+        norma_abnt:
+          body.norma_abnt ||
+          (regraOrg?.norma_abnt as string | undefined) ||
+          regraPadrao.norma_abnt,
+        numero_serie:
+          qtd === 1
+            ? body.numero_serie || null
+            : body.numero_serie
+              ? `${body.numero_serie}-${idx + 1}`
+              : null,
+        selo_inmetro: qtd === 1 ? body.selo_inmetro || null : null,
+        numero_patrimonio: qtd === 1 ? body.numero_patrimonio || null : null,
+        localizacao: sufixo || null,
+        capacidade: body.capacidade || null,
+        fabricante: body.fabricante || null,
+        ano_fabricacao: body.ano_fabricacao ?? null,
+        status: body.status,
+        observacoes: body.observacoes || null,
+        ultima_inspecao_em: body.ultima_inspecao_em || null,
+        proxima_inspecao_em: proximaInspecao,
+        ultima_recarga_em: body.ultima_recarga_em || null,
+        proxima_recarga_em: proximaRecarga,
+        ultimo_teste_hidrostatico_em: body.ultimo_teste_hidrostatico_em || null,
+        proximo_teste_hidrostatico_em: proximoTeste,
+        antecedencia_dias:
+          body.antecedencia_dias ?? (regraOrg?.antecedencia_dias as number | undefined) ?? 30,
+        created_by: actorUserId,
+      });
+    }
+  }
 
   const { data, error } = await supabase.from("fire_equipments").insert(rows).select("*");
   if (error) err(ctx, 422, "validation_failed", error.message);

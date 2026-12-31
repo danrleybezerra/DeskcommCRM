@@ -229,3 +229,140 @@ export function calcularStatusEquipamento(eq: {
   }
   return { status_vencimento: "em_dia", proximo_vencimento: menorData, servicos_pendentes: [] };
 }
+
+export interface OpcoesTipoEquipamento {
+  subtipos: string[];
+  usaCapacidade: boolean;
+  labelCapacidade: string;
+  capacidades: string[];
+  datas: {
+    inspecao: string | null;
+    recarga: string | null;
+    teste: string | null;
+  };
+}
+
+export const OPCOES_POR_TIPO: Record<string, OpcoesTipoEquipamento> = {
+  extintor: {
+    subtipos: [
+      "PQS ABC",
+      "PQS BC",
+      "Água Pressurizada (AP)",
+      "CO2 (Gás Carbônico)",
+      "Espuma Mecânica",
+      "Classe K",
+    ],
+    usaCapacidade: true,
+    labelCapacidade: "Capacidade",
+    capacidades: ["2kg", "4kg", "6kg", "8kg", "12kg", "10L", "20kg", "50kg"],
+    datas: {
+      inspecao: "Inspeção",
+      recarga: "Recarga (Nível 2)",
+      teste: "Teste Hidrostático (Nível 3)",
+    },
+  },
+  mangueira: {
+    subtipos: [
+      "Tipo 1 (Residencial)",
+      "Tipo 2 (Comercial/Industrial)",
+      "Tipo 3 (Naval/Industrial)",
+      "Tipo 4 (Abrasão elevada)",
+      "Tipo 5 (Química/Refinaria)",
+    ],
+    usaCapacidade: true,
+    labelCapacidade: "Comprimento / Bitola",
+    capacidades: [
+      '15m (1.1/2")',
+      '20m (1.1/2")',
+      '30m (1.1/2")',
+      '15m (2.1/2")',
+      '20m (2.1/2")',
+      '30m (2.1/2")',
+    ],
+    datas: {
+      inspecao: "Inspeção (6 meses)",
+      recarga: null,
+      teste: "Ensaio Hidrostático (12 meses)",
+    },
+  },
+  hidrante: {
+    subtipos: [
+      "Hidrante de parede",
+      "Hidrante de coluna",
+      "Hidrante de recalque",
+      "Bomba principal",
+      "Bomba jockey",
+    ],
+    usaCapacidade: true,
+    labelCapacidade: "Bitola / Potência",
+    capacidades: ['1.1/2"', '2.1/2"', "5 CV", "7.5 CV", "10 CV", "15 CV"],
+    datas: {
+      inspecao: "Inspeção",
+      recarga: "Manutenção Preventiva",
+      teste: null,
+    },
+  },
+  alarme: {
+    subtipos: [
+      "Central de alarme",
+      "Acionador manual",
+      "Detector de fumaça",
+      "Detector de temperatura",
+      "Sirene / Sinalizador",
+    ],
+    usaCapacidade: false,
+    labelCapacidade: "Capacidade",
+    capacidades: [],
+    datas: {
+      inspecao: "Inspeção",
+      recarga: "Manutenção Preventiva",
+      teste: null,
+    },
+  },
+  iluminacao: {
+    subtipos: [
+      "Bloco autônomo LED",
+      "Luminária de balizamento (SAÍDA)",
+      "Central de iluminação",
+    ],
+    usaCapacidade: false,
+    labelCapacidade: "Capacidade",
+    capacidades: [],
+    datas: {
+      inspecao: "Inspeção / Autonomia",
+      recarga: "Manutenção Preventiva",
+      teste: null,
+    },
+  },
+  sprinkler: {
+    subtipos: [
+      "Bico pendente",
+      "Bico upright (em pé)",
+      "Bico lateral (sidewall)",
+      "Válvula de Governo e Alarme (VGA)",
+    ],
+    usaCapacidade: false,
+    labelCapacidade: "Capacidade",
+    capacidades: [],
+    datas: {
+      inspecao: "Inspeção",
+      recarga: "Manutenção Preventiva",
+      teste: null,
+    },
+  },
+  outro: {
+    subtipos: [],
+    usaCapacidade: false,
+    labelCapacidade: "Capacidade",
+    capacidades: [],
+    datas: {
+      inspecao: "Inspeção",
+      recarga: "Manutenção",
+      teste: null,
+    },
+  },
+};
+
+export function opcoesParaTipo(tipo: string): OpcoesTipoEquipamento {
+  return OPCOES_POR_TIPO[tipo] ?? OPCOES_POR_TIPO.outro!;
+}

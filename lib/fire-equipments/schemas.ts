@@ -23,6 +23,7 @@ export const equipmentCreateSchema = z
     norma_abnt: z.string().trim().max(120).nullable().optional(),
     numero_serie: z.string().trim().max(120).nullable().optional(),
     selo_inmetro: z.string().trim().max(120).nullable().optional(),
+    numero_patrimonio: z.string().trim().max(120).nullable().optional(),
     localizacao: z.string().trim().max(240).nullable().optional(),
     capacidade: z.string().trim().max(80).nullable().optional(),
     fabricante: z.string().trim().max(120).nullable().optional(),
@@ -50,6 +51,7 @@ export const equipmentPatchSchema = z.object({
   norma_abnt: z.string().trim().max(120).nullable().optional(),
   numero_serie: z.string().trim().max(120).nullable().optional(),
   selo_inmetro: z.string().trim().max(120).nullable().optional(),
+  numero_patrimonio: z.string().trim().max(120).nullable().optional(),
   localizacao: z.string().trim().max(240).nullable().optional(),
   capacidade: z.string().trim().max(80).nullable().optional(),
   fabricante: z.string().trim().max(120).nullable().optional(),
@@ -63,6 +65,10 @@ export const equipmentPatchSchema = z.object({
   ultimo_teste_hidrostatico_em: dateOpt,
   proximo_teste_hidrostatico_em: dateOpt,
   antecedencia_dias: z.coerce.number().int().min(1).max(365).optional(),
+});
+
+export const equipmentBatchCreateSchema = z.object({
+  items: z.array(equipmentCreateSchema).min(1).max(200),
 });
 
 export const checklistRespostaSchema = z.object({

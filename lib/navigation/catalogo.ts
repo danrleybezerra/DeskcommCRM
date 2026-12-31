@@ -324,16 +324,6 @@ export const NAV_CATALOG = [
     modulo: "crm_b2b",
   },
   {
-    href: "/app/equipamentos",
-    label: "Incêndio / ABNT",
-    description: "Equipamentos, checklists ABNT, inspeções e vencimentos recorrentes.",
-    icon: "ShieldCheck",
-    group: "crm",
-    section: "O dia a dia da venda",
-    sidebar: true,
-    minRole: "viewer",
-  },
-  {
     // Extraída do PR #418 (@clinicacentrodosorrisosc-code). Fica no CRM e no
     // sidebar porque é tela de USO DIÁRIO — quem atende abre para ver o que
     // vence hoje, do mesmo jeito que abre o Inbox. Sem `minRole`: `viewer` VÊ

@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
-  EquipamentoFormDialog,
   type EquipamentoItem,
   type RegraAbnt,
 } from "@/components/fire-equipments/EquipamentoFormDialog";
@@ -31,8 +30,6 @@ export function EquipamentosClient() {
   const [busca, setBusca] = useState("");
   const [carregando, setCarregando] = useState(true);
 
-  const [formAberto, setFormAberto] = useState(false);
-  const [emEdicao, setEmEdicao] = useState<EquipamentoItem | null>(null);
   const [emInspecao, setEmInspecao] = useState<EquipamentoItem | null>(null);
   const [emHistorico, setEmHistorico] = useState<EquipamentoItem | null>(null);
   const [regrasAberto, setRegrasAberto] = useState(false);
@@ -128,16 +125,12 @@ export function EquipamentosClient() {
           >
             {gerandoOps ? "Gerando..." : "Gerar oportunidades no Funil"}
           </Button>
-          <Button
-            size="sm"
-            onClick={() => {
-              setEmEdicao(null);
-              setFormAberto(true);
-            }}
-          >
-            <Plus className="mr-1.5 h-4 w-4" />
-            Novo equipamento
-          </Button>
+          <Link href="/app/equipamentos/novo">
+            <Button size="sm">
+              <Plus className="mr-1.5 h-4 w-4" />
+              Novo equipamento
+            </Button>
+          </Link>
         </div>
       </div>
 
@@ -184,7 +177,7 @@ export function EquipamentosClient() {
         <Input
           value={busca}
           onChange={(e) => setBusca(e.target.value)}
-          placeholder="Buscar por localização, nº de série, selo INMETRO, subtipo..."
+          placeholder="Buscar por localização, série, patrimônio, selo INMETRO..."
           className="sm:max-w-sm"
         />
         <div className="flex flex-wrap gap-1.5">
@@ -273,6 +266,7 @@ export function EquipamentosClient() {
                     ) : null}
                     {eq.localizacao ? <span>Local: {eq.localizacao}</span> : null}
                     {eq.numero_serie ? <span>Série: {eq.numero_serie}</span> : null}
+                    {eq.numero_patrimonio ? <span>Patrimônio: {eq.numero_patrimonio}</span> : null}
                     {eq.selo_inmetro ? <span>INMETRO: {eq.selo_inmetro}</span> : null}
                   </div>
 
@@ -296,17 +290,11 @@ export function EquipamentosClient() {
                   <Button size="sm" variant="outline" onClick={() => setEmHistorico(eq)}>
                     Histórico / A4
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setEmEdicao(eq);
-                      setFormAberto(true);
-                    }}
-                    title="Editar"
-                  >
-                    <PencilSimple className="h-4 w-4" />
-                  </Button>
+                  <Link href={`/app/equipamentos/${eq.id}/editar`}>
+                    <Button size="sm" variant="ghost" title="Editar">
+                      <PencilSimple className="h-4 w-4" />
+                    </Button>
+                  </Link>
                   <Button
                     size="sm"
                     variant="ghost"
@@ -322,14 +310,6 @@ export function EquipamentosClient() {
           })}
         </div>
       )}
-
-      <EquipamentoFormDialog
-        open={formAberto}
-        onOpenChange={setFormAberto}
-        regras={regras}
-        inicial={emEdicao}
-        onSalvo={() => void load()}
-      />
 
       <InspecaoDialog
         open={Boolean(emInspecao)}
