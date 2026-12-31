@@ -516,11 +516,14 @@ const ROTULO_SERVICO: Record<TipoServicoAbnt, string> = {
   manutencao: "Manutenção",
 };
 
-function inferirTipoServicoPendente(servicosPendentes: string[]): TipoServicoAbnt {
+function inferirServicosPendentes(servicosPendentes: string[]): TipoServicoAbnt[] {
   const joined = servicosPendentes.join(" ").toLowerCase();
-  if (joined.includes("teste hidrost")) return "teste_hidrostatico";
-  if (joined.includes("recarga") || joined.includes("manuten")) return "recarga";
-  return "inspecao";
+  const servicos: TipoServicoAbnt[] = [];
+  if (joined.includes("inspe")) servicos.push("inspecao");
+  if (joined.includes("recarga") || joined.includes("manuten")) servicos.push("recarga");
+  if (joined.includes("teste hidrost")) servicos.push("teste_hidrostatico");
+  if (servicos.length === 0) servicos.push("inspecao");
+  return servicos;
 }
 
 function chaveGrupoOrcamento(
@@ -931,7 +934,8 @@ export async function previewOpportunitiesHandler(
     .from("fire_equipment_opportunities")
     .select("company_id, contact_id, lead_id")
     .eq("organization_id", organizationId)
-    .eq("janela_referencia", janelaRef);
+    .eq("janela_referencia", janelaRef)
+    .not("lead_id", "is", null);
 
   const geradasNoCiclo = new Map<string, string>();
   for (const op of opsCiclo ?? []) {
@@ -988,37 +992,39 @@ export async function previewOpportunitiesHandler(
         const tipo = eq.tipo as string;
         const subtipo = (eq.subtipo as string | null) ?? "";
         const capacidade = (eq.capacidade as string | null) ?? "";
-        const tipoServico = inferirTipoServicoPendente(calc.servicos_pendentes);
-        const gk = chaveGrupoOrcamento(tipoServico, tipo, subtipo, capacidade);
-        const existing = budgetMap.get(gk);
-        if (existing) {
-          existing.quantidade += 1;
-          existing.equipment_ids.push(eq.id as string);
-        } else {
-          const match = resolverMapeamentoCatalogo(
-            catalogMaps,
-            tipo,
-            subtipo,
-            capacidade,
-            tipoServico,
-          );
-          const prod = match?.catalog_products?.active
-            ? match.catalog_products
-            : null;
-          budgetMap.set(gk, {
-            group_key: gk,
-            tipo_servico: tipoServico,
-            servico_label: ROTULO_SERVICO[tipoServico],
-            tipo,
-            tipo_nome: nomeParaTipo(tipo),
-            subtipo,
-            capacidade,
-            quantidade: 1,
-            equipment_ids: [eq.id as string],
-            product_id: prod?.id ?? null,
-            product_name: prod?.name ?? null,
-            unit_price_cents: prod?.price_cents ?? null,
-          });
+        const servicos = inferirServicosPendentes(calc.servicos_pendentes);
+        for (const tipoServico of servicos) {
+          const gk = chaveGrupoOrcamento(tipoServico, tipo, subtipo, capacidade);
+          const existing = budgetMap.get(gk);
+          if (existing) {
+            existing.quantidade += 1;
+            existing.equipment_ids.push(eq.id as string);
+          } else {
+            const match = resolverMapeamentoCatalogo(
+              catalogMaps,
+              tipo,
+              subtipo,
+              capacidade,
+              tipoServico,
+            );
+            const prod = match?.catalog_products?.active
+              ? match.catalog_products
+              : null;
+            budgetMap.set(gk, {
+              group_key: gk,
+              tipo_servico: tipoServico,
+              servico_label: ROTULO_SERVICO[tipoServico],
+              tipo,
+              tipo_nome: nomeParaTipo(tipo),
+              subtipo,
+              capacidade,
+              quantidade: 1,
+              equipment_ids: [eq.id as string],
+              product_id: prod?.id ?? null,
+              product_name: prod?.name ?? null,
+              unit_price_cents: prod?.price_cents ?? null,
+            });
+          }
         }
       }
 
@@ -1170,7 +1176,8 @@ export async function generateOpportunitiesHandler(
         .from("fire_equipment_opportunities")
         .select("id")
         .eq("organization_id", organizationId)
-        .eq("janela_referencia", janelaRef);
+        .eq("janela_referencia", janelaRef)
+        .not("lead_id", "is", null);
       if (g.company_id) dupQ = dupQ.eq("company_id", g.company_id);
       else if (g.contact_id) dupQ = dupQ.eq("contact_id", g.contact_id);
 
@@ -1209,8 +1216,7 @@ export async function generateOpportunitiesHandler(
       const tipo = eq.tipo as string;
       const subtipo = (eq.subtipo as string | null) ?? "";
       const capacidade = (eq.capacidade as string | null) ?? "";
-      const tipoServico = inferirTipoServicoPendente(calc.servicos_pendentes);
-      const gk = chaveGrupoOrcamento(tipoServico, tipo, subtipo, capacidade);
+      const servicos = inferirServicosPendentes(calc.servicos_pendentes);
       const locInfo = [
         eq.localizacao ? String(eq.localizacao) : null,
         eq.numero_patrimonio ? `Pat. ${eq.numero_patrimonio}` : null,
@@ -1218,19 +1224,22 @@ export async function generateOpportunitiesHandler(
         .filter(Boolean)
         .join(" / ");
 
-      const ex = gruposOrc.get(gk);
-      if (ex) {
-        ex.quantidade += 1;
-        if (locInfo) ex.detalhes.push(locInfo);
-      } else {
-        gruposOrc.set(gk, {
-          tipoServico,
-          tipo,
-          subtipo,
-          capacidade,
-          quantidade: 1,
-          detalhes: locInfo ? [locInfo] : [],
-        });
+      for (const tipoServico of servicos) {
+        const gk = chaveGrupoOrcamento(tipoServico, tipo, subtipo, capacidade);
+        const ex = gruposOrc.get(gk);
+        if (ex) {
+          ex.quantidade += 1;
+          if (locInfo) ex.detalhes.push(locInfo);
+        } else {
+          gruposOrc.set(gk, {
+            tipoServico,
+            tipo,
+            subtipo,
+            capacidade,
+            quantidade: 1,
+            detalhes: locInfo ? [locInfo] : [],
+          });
+        }
       }
 
       const label = [
