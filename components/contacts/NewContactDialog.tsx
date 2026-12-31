@@ -592,13 +592,16 @@ export function NewContactDialog({
             onChange={setEmpresasSelecionadas}
             disabled={create.isPending}
           />
-          {tipoCadastro === "pf" && empresasSelecionadas.length > 0 ? (
+          {tipoCadastro === "pf" && empresasSelecionadas[0] ? (
             <Button
               type="button"
               variant="outline"
               size="sm"
               disabled={create.isPending}
-              onClick={() => copiarDeEmpresaSelecionada(empresasSelecionadas[0])}
+              onClick={() => {
+                const emp = empresasSelecionadas[0];
+                if (emp) copiarDeEmpresaSelecionada(emp);
+              }}
             >
               {t("Usar email, telefone e endereço de")} {empresasSelecionadas[0].nome}
             </Button>
