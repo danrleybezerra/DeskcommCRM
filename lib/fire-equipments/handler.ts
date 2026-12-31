@@ -532,23 +532,47 @@ function chaveGrupoOrcamento(
   return `${tipoServico}|${tipo}|${subtipo ?? ""}|${capacidade ?? ""}`;
 }
 
+function normalizarProduto(
+  p: Record<string, unknown> | null | undefined,
+): {
+  id: string;
+  name: string;
+  price_cents: number | null;
+  currency: string;
+  active: boolean;
+} | null {
+  if (!p?.id) return null;
+  return {
+    id: String(p.id),
+    name: String(p.nome ?? p.name ?? ""),
+    price_cents:
+      typeof p.preco_cents === "number"
+        ? p.preco_cents
+        : typeof p.price_cents === "number"
+          ? p.price_cents
+          : null,
+    currency: String(p.moeda ?? p.currency ?? "BRL"),
+    active: Boolean(p.ativo ?? p.active ?? true),
+  };
+}
+
 export async function listCatalogMapHandler(supabase: SB, ctx: HandlerCtx) {
   const [{ data: mappings, error: mapErr }, { data: products, error: prodErr }] =
     await Promise.all([
       supabase
         .from("fire_equipment_catalog_map")
         .select(
-          "id, tipo, subtipo, capacidade, tipo_servico, product_id, catalog_products:product_id(id, name, price_cents, currency, active)",
+          "id, tipo, subtipo, capacidade, tipo_servico, product_id, catalog_products:product_id(id, nome, preco_cents, moeda, ativo)",
         )
         .eq("organization_id", ctx.organization_id)
         .order("tipo", { ascending: true })
         .order("subtipo", { ascending: true }),
       supabase
         .from("catalog_products")
-        .select("id, name, price_cents, currency, active")
+        .select("id, nome, preco_cents, moeda, ativo")
         .eq("organization_id", ctx.organization_id)
-        .eq("active", true)
-        .order("name", { ascending: true })
+        .eq("ativo", true)
+        .order("nome", { ascending: true })
         .limit(500),
     ]);
 
@@ -556,8 +580,15 @@ export async function listCatalogMapHandler(supabase: SB, ctx: HandlerCtx) {
   if (prodErr) err(ctx, 500, "internal_error", prodErr.message);
 
   return {
-    mappings: mappings ?? [],
-    products: products ?? [],
+    mappings: (mappings ?? []).map((m) => ({
+      ...m,
+      catalog_products: normalizarProduto(
+        m.catalog_products as unknown as Record<string, unknown> | null,
+      ),
+    })),
+    products: (products ?? [])
+      .map((p) => normalizarProduto(p as unknown as Record<string, unknown>))
+      .filter(Boolean),
   };
 }
 
@@ -590,12 +621,17 @@ export async function upsertCatalogMapHandler(
       { onConflict: "organization_id,tipo,subtipo,capacidade,tipo_servico" },
     )
     .select(
-      "id, tipo, subtipo, capacidade, tipo_servico, product_id, catalog_products:product_id(id, name, price_cents, currency, active)",
+      "id, tipo, subtipo, capacidade, tipo_servico, product_id, catalog_products:product_id(id, nome, preco_cents, moeda, ativo)",
     )
     .single();
 
   if (error) err(ctx, 500, "internal_error", error.message);
-  return data;
+  return {
+    ...data,
+    catalog_products: normalizarProduto(
+      data?.catalog_products as unknown as Record<string, unknown> | null,
+    ),
+  };
 }
 
 export async function deleteCatalogMapHandler(
@@ -846,15 +882,15 @@ export async function previewOpportunitiesHandler(
     supabase
       .from("fire_equipment_catalog_map")
       .select(
-        "tipo, subtipo, capacidade, tipo_servico, product_id, catalog_products:product_id(id, name, price_cents, currency, active)",
+        "tipo, subtipo, capacidade, tipo_servico, product_id, catalog_products:product_id(id, nome, preco_cents, moeda, ativo)",
       )
       .eq("organization_id", organizationId),
     supabase
       .from("catalog_products")
-      .select("id, name, price_cents, currency, active")
+      .select("id, nome, preco_cents, moeda, ativo")
       .eq("organization_id", organizationId)
-      .eq("active", true)
-      .order("name", { ascending: true })
+      .eq("ativo", true)
+      .order("nome", { ascending: true })
       .limit(500),
     capacidadesDaOrganizacao(admin, organizationId),
     moedaDaOrganizacao(admin, organizationId),
@@ -863,7 +899,14 @@ export async function previewOpportunitiesHandler(
   if (pipErr) throw new Error(pipErr.message);
   if (stErr) throw new Error(stErr.message);
 
-  const catalogMaps = (maps ?? []) as unknown as CatalogMapRow[];
+  const catalogMaps = ((maps ?? []) as unknown as Array<Record<string, unknown>>).map(
+    (m) => ({
+      ...(m as unknown as CatalogMapRow),
+      catalog_products: normalizarProduto(
+        m.catalog_products as Record<string, unknown> | null,
+      ),
+    }),
+  );
   const proposalsEnabled = capacidades.includes("propostas");
 
   const stagesPorPipeline = new Map<
@@ -1009,7 +1052,9 @@ export async function previewOpportunitiesHandler(
     janela_referencia: janelaRef,
     proposals_enabled: proposalsEnabled,
     moeda,
-    catalog_products: products ?? [],
+    catalog_products: (products ?? [])
+      .map((p) => normalizarProduto(p as unknown as Record<string, unknown>))
+      .filter(Boolean),
     pipelines: (pipelines ?? []).map((p) => ({
       id: p.id as string,
       name: p.name as string,
@@ -1095,7 +1140,7 @@ export async function generateOpportunitiesHandler(
       supabase
         .from("fire_equipment_catalog_map")
         .select(
-          "tipo, subtipo, capacidade, tipo_servico, product_id, catalog_products:product_id(id, name, price_cents, currency, active)",
+          "tipo, subtipo, capacidade, tipo_servico, product_id, catalog_products:product_id(id, nome, preco_cents, moeda, ativo)",
         )
         .eq("organization_id", organizationId),
       capacidadesDaOrganizacao(admin, organizationId),
@@ -1104,7 +1149,14 @@ export async function generateOpportunitiesHandler(
       fusoDaOrganizacao(admin, organizationId),
     ]);
 
-  const catalogMaps = (maps ?? []) as unknown as CatalogMapRow[];
+  const catalogMaps = ((maps ?? []) as unknown as Array<Record<string, unknown>>).map(
+    (m) => ({
+      ...(m as unknown as CatalogMapRow),
+      catalog_products: normalizarProduto(
+        m.catalog_products as Record<string, unknown> | null,
+      ),
+    }),
+  );
   const proposalsEnabled = capacidades.includes("propostas");
 
   let createdLeads = 0;

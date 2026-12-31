@@ -84,18 +84,28 @@ export function QuickCatalogItemDialog({
       }
 
       const criado = json?.data as
-        | { id: string; name: string; price_cents: number | null; currency?: string }
+        | {
+            id: string;
+            nome?: string;
+            name?: string;
+            preco_cents?: number | null;
+            price_cents?: number | null;
+            moeda?: string;
+            currency?: string;
+          }
         | undefined;
       if (!criado?.id) {
         setErro("Resposta inesperada ao criar item.");
         return;
       }
-      toast.success(`"${criado.name}" adicionado ao Catálogo!`);
+      const nomeCriado = criado.nome ?? criado.name ?? nomeLimpo;
+      const precoCriado = criado.preco_cents ?? criado.price_cents ?? precoCents;
+      toast.success(`"${nomeCriado}" adicionado ao Catálogo!`);
       onCreated({
         id: criado.id,
-        name: criado.name,
-        price_cents: criado.price_cents ?? precoCents,
-        currency: criado.currency ?? "BRL",
+        name: nomeCriado,
+        price_cents: precoCriado,
+        currency: criado.moeda ?? criado.currency ?? "BRL",
         active: true,
       });
       onOpenChange(false);
