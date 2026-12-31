@@ -587,24 +587,28 @@ export function NewContactDialog({
               erroNoVocabulario={vocabulario.isError || buscaNoVocabulario.isError}
             />
           </div>
-          <SeletorDeEmpresas
-            selecionadas={empresasSelecionadas}
-            onChange={setEmpresasSelecionadas}
-            disabled={create.isPending}
-          />
-          {tipoCadastro === "pf" && empresasSelecionadas[0] ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={create.isPending}
-              onClick={() => {
-                const emp = empresasSelecionadas[0];
-                if (emp) copiarDeEmpresaSelecionada(emp);
-              }}
-            >
-              {t("Usar email, telefone e endereço de")} {empresasSelecionadas[0].nome}
-            </Button>
+          {tipoCadastro === "pf" ? (
+            <>
+              <SeletorDeEmpresas
+                selecionadas={empresasSelecionadas}
+                onChange={setEmpresasSelecionadas}
+                disabled={create.isPending}
+              />
+              {empresasSelecionadas[0] ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={create.isPending}
+                  onClick={() => {
+                    const emp = empresasSelecionadas[0];
+                    if (emp) copiarDeEmpresaSelecionada(emp);
+                  }}
+                >
+                  {t("Usar email, telefone e endereço de")} {empresasSelecionadas[0].nome}
+                </Button>
+              ) : null}
+            </>
           ) : null}
           {campos.length > 0 ? (
             <div className="space-y-3 rounded-md border border-border p-3">
