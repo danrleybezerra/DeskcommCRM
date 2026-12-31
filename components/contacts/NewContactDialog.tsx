@@ -34,6 +34,10 @@ import { ComoCriarCamposDoContato } from "@/components/contacts/ComoCriarCamposD
 import { EtiquetasDoContato } from "@/components/contacts/EtiquetasDoContato";
 import { CamposDeEndereco } from "@/components/contacts/CamposDeEndereco";
 import {
+  SeletorDeEmpresas,
+  type EmpresaSelecionada,
+} from "@/components/crm-b2b/SeletorDeEmpresas";
+import {
   CAMPOS_DO_ENDERECO,
   ENDERECO_VAZIO,
   type EnderecoDoContato,
@@ -136,6 +140,7 @@ export function NewContactDialog({
    * servidor, no `safeParse` do envio.
    */
   const [endereco, setEndereco] = useState<EnderecoDoContato>(ENDERECO_VAZIO);
+  const [empresasSelecionadas, setEmpresasSelecionadas] = useState<EmpresaSelecionada[]>([]);
 
   // O diálogo segue montado entre aberturas e o campo (com o rascunho) desmonta
   // ao fechar; o pendente do pai não pode sobreviver para o próximo contato.
@@ -151,6 +156,7 @@ export function NewContactDialog({
       // Cancelar ou pelo pai) descarta, senão o do próximo cadastro sai com a
       // rua do anterior.
       setEndereco(ENDERECO_VAZIO);
+      setEmpresasSelecionadas([]);
     }
   }
 
@@ -278,10 +284,24 @@ export function NewContactDialog({
       return;
     }
 
+    const empresasParaVincular = [...empresasSelecionadas];
+    if (contato?.id && empresasParaVincular.length > 0) {
+      await Promise.allSettled(
+        empresasParaVincular.map((emp) =>
+          fetch(`/api/v1/contacts/${contato!.id}/companies`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ company_id: emp.id }),
+          }),
+        ),
+      );
+    }
+
     toast.success(t("Contato criado"));
     form.reset();
     setEtiquetaPendente(null);
     setEndereco(ENDERECO_VAZIO);
+    setEmpresasSelecionadas([]);
     onOpenChange(false);
     if (!contato) return;
     onCriado?.(contato);
@@ -414,6 +434,11 @@ export function NewContactDialog({
               erroNoVocabulario={vocabulario.isError || buscaNoVocabulario.isError}
             />
           </div>
+          <SeletorDeEmpresas
+            selecionadas={empresasSelecionadas}
+            onChange={setEmpresasSelecionadas}
+            disabled={create.isPending}
+          />
           {campos.length > 0 ? (
             <div className="space-y-3 rounded-md border border-border p-3">
               <h3 className="text-sm font-medium">{t("Campos personalizados")}</h3>

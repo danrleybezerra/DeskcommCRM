@@ -1,0 +1,147 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { X } from "@/lib/ui/icons";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useT } from "@/hooks/i18n/useT";
+
+export interface EmpresaSelecionada {
+  id: string;
+  nome: string;
+}
+
+interface EmpresaApi {
+  id: string;
+  trade_name?: string | null;
+  legal_name?: string | null;
+  cnpj?: string | null;
+}
+
+export function SeletorDeEmpresas({
+  selecionadas,
+  onChange,
+  disabled = false,
+}: {
+  selecionadas: EmpresaSelecionada[];
+  onChange: (proximas: EmpresaSelecionada[]) => void;
+  disabled?: boolean;
+}) {
+  const t = useT();
+  const [busca, setBusca] = useState("");
+  const [opcoes, setOpcoes] = useState<EmpresaApi[]>([]);
+  const [moduloAtivo, setModuloAtivo] = useState<boolean | null>(null);
+  const [aberto, setAberto] = useState(false);
+
+  useEffect(() => {
+    let cancelado = false;
+    const timer = setTimeout(() => {
+      const qs = new URLSearchParams({ limit: "15" });
+      if (busca.trim()) qs.set("search", busca.trim());
+      void fetch(`/api/v1/companies?${qs.toString()}`)
+        .then(async (res) => {
+          if (cancelado) return;
+          if (res.status === 404) {
+            setModuloAtivo(false);
+            return;
+          }
+          if (!res.ok) return;
+          setModuloAtivo(true);
+          const json = await res.json().catch(() => null);
+          const linhas = Array.isArray(json?.data) ? (json.data as EmpresaApi[]) : [];
+          setOpcoes(linhas);
+        })
+        .catch(() => {
+          // Mantém estado atual em falha transitória
+        });
+    }, 200);
+
+    return () => {
+      cancelado = true;
+      clearTimeout(timer);
+    };
+  }, [busca]);
+
+  if (moduloAtivo === false) return null;
+
+  const idsSelecionados = new Set(selecionadas.map((e) => e.id));
+  const disponiveis = opcoes.filter((o) => !idsSelecionados.has(o.id));
+
+  function adicionar(empresa: EmpresaApi) {
+    const nome = empresa.trade_name || empresa.legal_name || empresa.id;
+    onChange([...selecionadas, { id: empresa.id, nome }]);
+    setBusca("");
+    setAberto(false);
+  }
+
+  function remover(id: string) {
+    onChange(selecionadas.filter((e) => e.id !== id));
+  }
+
+  return (
+    <div className="space-y-2">
+      <Label htmlFor="nc-empresas">
+        {t("Empresas")} ({t("opcional")})
+      </Label>
+      {selecionadas.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {selecionadas.map((emp) => (
+            <Badge key={emp.id} variant="secondary" className="gap-1 pr-1">
+              <span>{emp.nome}</span>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => remover(emp.id)}
+                className="rounded-sm p-0.5 hover:bg-muted"
+                aria-label={`${t("Remover")} ${emp.nome}`}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </Badge>
+          ))}
+        </div>
+      ) : null}
+      <div className="relative">
+        <Input
+          id="nc-empresas"
+          value={busca}
+          disabled={disabled}
+          onFocus={() => setAberto(true)}
+          onBlur={() => setTimeout(() => setAberto(false), 150)}
+          onChange={(e) => {
+            setBusca(e.target.value);
+            setAberto(true);
+          }}
+          placeholder={t("Buscar empresa por nome ou CNPJ...")}
+        />
+        {aberto && disponiveis.length > 0 ? (
+          <ul className="absolute z-50 mt-1 max-h-44 w-full overflow-auto rounded-md border bg-popover p-1 text-sm shadow-md">
+            {disponiveis.map((emp) => {
+              const nome = emp.trade_name || emp.legal_name || emp.id;
+              return (
+                <li key={emp.id}>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      adicionar(emp);
+                    }}
+                    className="flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-left hover:bg-accent"
+                  >
+                    <span className="truncate font-medium">{nome}</span>
+                    {emp.cnpj ? (
+                      <span className="ml-2 shrink-0 text-xs text-muted-foreground">
+                        {emp.cnpj}
+                      </span>
+                    ) : null}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+      </div>
+    </div>
+  );
+}
